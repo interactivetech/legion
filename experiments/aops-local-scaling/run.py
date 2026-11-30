@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import httpx
-from evidence import completed, interrupted_turns
+from evidence import completed, interrupted_turns, smoke_completed
 from huggingface_hub import HfApi
 from huggingface_hub.errors import HfHubHTTPError, RepositoryNotFoundError, RevisionNotFoundError
 
@@ -25,11 +25,11 @@ PROBLEMS = [
     'smallmath-0032', 'smallmath-0036',  # level 4
     'smallmath-0037', 'smallmath-0039',  # level 5
 ]
-SMOKE_PROBLEM = 'smallmath-0158'  # level 3, excluded from measured tasks
+SMOKE_PROBLEM = 'smallmath-0064'  # level 1: plumbing smoke, not a difficulty calibration
 REVISION = '57dbf3f7e83aa8c5c980387a2216d7bb87e4e7cc'
 REPO = 'HuggingFaceSwarms/SmallMath'
 CELL_SECONDS = 600
-PROTOCOL = 2
+PROTOCOL = 3
 
 
 def receipt(path, data):
@@ -131,6 +131,9 @@ async def attempt(root, problem, workers, number):
         try:
             (board_dir / 'export').mkdir(exist_ok=True)
             await board.export(board_dir / 'export')
+            if problem == SMOKE_PROBLEM and data['outcome'] == 'completed' and not smoke_completed(data):
+                data.update(outcome='harness_error',
+                            reasons=['Smoke requires answer files and posts from every agent'])
         finally:
             await board.stop()
             receipt(folder / 'attempt.json', data)
@@ -173,7 +176,7 @@ async def main(args):
     end = time.monotonic() + args.minutes * 60
     if not args.smoke:
         for size in (1, 3):
-            if not any(completed(json.loads(p.read_text()))
+            if not any(smoke_completed(json.loads(p.read_text()))
                        and json.loads(p.read_text()).get('protocol') == PROTOCOL
                        for p in root.glob(f'{SMOKE_PROBLEM}-w{size}-r*/attempt.json')):
                 raise SystemExit('Complete --smoke --smoke-workers 1 and 3 before the matrix')
@@ -188,7 +191,7 @@ async def main(args):
             raise SystemExit('Timing protocol changed: use a fresh --root and repeat both smokes')
         if any(r['outcome'] == 'running' for r in records):
             raise SystemExit(f'Unfinished attempt for {problem}/w{workers}: inspect before resuming')
-        if any(completed(r) for r in records) or len(records) >= 2:
+        if any(smoke_completed(r) if args.smoke else completed(r) for r in records) or len(records) >= 2:
             continue
         pending.append((problem, workers, len(records)))
     retries = []

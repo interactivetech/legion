@@ -106,7 +106,7 @@ Use a fresh root for this dataset. No Legion API or task grader changed.
 
 Measured tasks are `smallmath-0121`, `smallmath-0154` (level 3),
 `smallmath-0032`, `smallmath-0036` (level 4), and `smallmath-0037`,
-`smallmath-0039` (level 5). Smoke uses `smallmath-0158` (level 3).
+`smallmath-0039` (level 5). Smoke uses `smallmath-0064` (level 1).
 Selection uses pinned index order, not observed model performance.
 
 SmallMath reuses the AoPS exact-number verifier and the same answer-file contract.
@@ -137,7 +137,7 @@ unplanned extra work.
 
 Rerun the existing `--smoke` command: it retains r0 and makes r1. Alternatively,
 use a fresh `--root runs/smallmath-v2` for both smokes and the measured run.
-Receipts record protocol 2; measured runs reject roots containing older protocol
+Receipts record their timing protocol; measured runs reject roots containing older protocol
 cells. Do not run old and new driver versions simultaneously.
 
 The two-hour limit still controls admission, but this wider safety allowance
@@ -146,3 +146,23 @@ smoke durations before committing to that matrix; report missing cells honestly.
 A successful quick connectivity probe is not evidence that a full model/tool
 turn meets its deadline. If the longer smoke still times out, inspect Pi and
 restricted-container network logs before further increasing timeouts.
+
+## Protocol 3: bounded turns and a simple smoke
+
+The plumbing smoke now uses level-1 `smallmath-0064`, disjoint from the six
+measured tasks. The previous level-3 smoke mixed infrastructure validation with
+extended mathematical checking: the operator submitted and communicated, but
+the worker kept verifying until its turn timed out. The new role instructions
+require an early submission/report and at most one short computational check.
+Each turn allows eight model calls instead of thirty. The experiment exposes
+board post/read only, so agents cannot call `wait` with invented arguments or
+spend their turn waiting. No global Legion tool or API has been removed.
+
+Use `--root runs/smallmath-v4` for both smokes and the later matrix; older receipts
+cannot qualify protocol 3. The easy smoke checks plumbing, not whether harder
+measured problems fit the runtime budget. Do not interpret a worker-generated
+Python exception as a bug in Legion: retain it as part of that agent's trace.
+
+A smoke qualifies only when all agents leave nonempty answer artifacts and post
+to the board, in addition to finishing without interrupted turns. A wrong answer
+can qualify this plumbing check; missing submissions or no communication cannot.

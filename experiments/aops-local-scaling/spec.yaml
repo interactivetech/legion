@@ -42,7 +42,7 @@ agents:
         max_working: 3
       loop:
         resume_prompt: ""
-        prompt: Read the board, claim an approach different from other workers, solve or independently check it, and report evidence to the operator. Write your candidate to /app/answer.txt.
+        prompt: Read the board, post your approach immediately, solve it, write your candidate to /app/answer.txt before verification, report it to the operator, perform at most one short check, and stop. Do not wait.
         every: 24h
         on: [message_board.mention]
         wake:
@@ -64,7 +64,7 @@ resources:
       min_post_gap: 5s
       max_posts: 20
       max_channels: 1
-tools: [message_board.post, message_board.read, message_board.wait]
+tools: [message_board.post, message_board.read]
 environment:
   backend: docker
 workers:
@@ -73,4 +73,4 @@ workers:
   turn_timeout: 180s
 limits:
   run_timeout_seconds: 600
-  agent_max_turns: 30
+  agent_max_turns: 8
