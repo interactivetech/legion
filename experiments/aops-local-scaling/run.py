@@ -44,12 +44,23 @@ def cli(folder, env, *args, timeout=90):
                        env=env, stdout=log, stderr=log, check=True, timeout=timeout)
 
 
-def execute(folder, env, swarm):
+def execute(folder, env, swarm, watch=False):
     started = time.monotonic()
     bundle = None
     forced_stop = False
+    watcher = None
+    watch_log = None
     try:
         cli(folder, env, 'launch', str(folder / 'spec.yaml'), '--strict')
+        if watch:
+            current = folder / '.legion/current'
+            watch_log = (folder / 'watch.log').open('ab')
+            watcher = subprocess.Popen(
+                [sys.executable, '-m', 'legion.cli', 'status', swarm, '--events', '--follow'],
+                cwd=folder, env=dict(env, LEGION_CURRENT=str(current), PYTHONUNBUFFERED='1'),
+                stderr=watch_log,
+            )
+            print(f'Following all agents: {swarm}', flush=True)
         while time.monotonic() - started < CELL_SECONDS:
             bundles = list((folder / '.legion').glob('*/run.json'))
             if bundles:
@@ -68,6 +79,19 @@ def execute(folder, env, swarm):
             time.sleep(2)
         forced_stop = bundle is None
     finally:
+        if watcher is not None:
+            if watcher.poll() is None:
+                watcher.terminate()
+                try:
+                    watcher.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    watcher.kill()
+                    watcher.wait()
+            elif watcher.returncode:
+                print(f'Event watcher exited; see {folder / "watch.log"}. '
+                      'The experiment continues.', flush=True)
+        if watch_log is not None:
+            watch_log.close()
         current = folder / '.legion/current'
         if current.exists():
             # Only address this attempt's controller, never the caller's current swarm.
@@ -96,7 +120,7 @@ def execute(folder, env, swarm):
             'reasons': reasons, 'duration_s': time.monotonic() - started}
 
 
-async def attempt(root, problem, workers, number):
+async def attempt(root, problem, workers, number, watch=False):
     folder = root / f'{problem}-w{workers}-r{number}'
     folder.mkdir()
     os.chmod(folder, 0o700)
@@ -111,6 +135,9 @@ async def attempt(root, problem, workers, number):
     receipt(folder / 'attempt.json', data)
     try:
         await board.start()
+        if watch:
+            print(f'Board URL: {board.url}\nBoard operator token: {board.operator_token}\n'
+                  f'Token file: {board_dir / "data/operator.token"}', flush=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith('LEGION_')}
         env.update(BOARD_URL=board.url, MSGBOARD_OPERATOR_TOKEN=board.operator_token,
                    RUN_NAME=f'smallmath-{problem}-w{workers}-r{number}', TASK_ID=problem,
@@ -123,7 +150,7 @@ async def attempt(root, problem, workers, number):
         finally:
             os.environ.clear()
             os.environ.update(previous)
-        data.update(await asyncio.to_thread(execute, folder, env, env['RUN_NAME']))
+        data.update(await asyncio.to_thread(execute, folder, env, env['RUN_NAME'], watch))
     except Exception as exc:
         data.update(outcome='driver_error', reasons=[type(exc).__name__])
         raise
@@ -137,6 +164,7 @@ async def attempt(root, problem, workers, number):
         finally:
             await board.stop()
             receipt(folder / 'attempt.json', data)
+    print(f"Finished {problem}, workers={workers}: {data['outcome']}", flush=True)
     return data
 
 
@@ -200,13 +228,13 @@ async def main(args):
         if time.monotonic() + CELL_SECONDS > initial_end:
             break
         print(f'Running {problem}, workers={workers}, attempt={number}', flush=True)
-        data = await attempt(root, problem, workers, number)
+        data = await attempt(root, problem, workers, number, args.watch)
         if data['outcome'] != 'completed' and number == 0:
             retries.append((problem, workers, 1))
     for problem, workers, number in retries:
         if time.monotonic() + CELL_SECONDS > end:
             break
-        await attempt(root, problem, workers, number)
+        await attempt(root, problem, workers, number, args.watch)
 
 
 if __name__ == '__main__':
@@ -214,6 +242,8 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, default=Path('runs/smallmath-local-scaling'))
     parser.add_argument('--minutes', type=float, default=120)
     parser.add_argument('--plan', action='store_true')
+    parser.add_argument('--watch', action='store_true',
+                        help='Print the board URL/token and stream all agents for each attempt')
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--smoke-workers', type=int, choices=(1, 3), default=1)
     asyncio.run(main(parser.parse_args()))

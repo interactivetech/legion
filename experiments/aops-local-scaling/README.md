@@ -39,6 +39,23 @@ uv run python experiments/aops-local-scaling/run.py
 uv run --with matplotlib python experiments/aops-local-scaling/score.py runs/smallmath-local-scaling
 ```
 
+Add `--watch` to launch, display each attempt's board URL and operator token,
+and stream events from all agents in the same terminal. It automatically follows
+the next cell and retries, so you do not need to find controller files or swarm
+names yourself:
+
+```sh
+uv run python experiments/aops-local-scaling/run.py --watch --root runs/smallmath-v4-validation
+```
+
+The flag also works with `--smoke` and `--smoke-workers`. The two successful
+smokes must be in the same result root before starting the matrix. Tokens printed
+with `--watch` grant control of that attempt's board; keep terminal recordings
+private. The board runs on Linux localhost; a remote browser still needs an SSH
+port forward. Event watcher diagnostics go to each attempt's `watch.log`; a
+watcher failure does not cancel the experiment. Its process is stopped when the
+attempt finishes, and the attempt outcome is printed before moving on.
+
 The smoke problem is outside the measured subset. Inspect its driver log,
 board export, operator answer and verifier result before launching the matrix.
 The second smoke uses three workers; confirm startup, latency and container
