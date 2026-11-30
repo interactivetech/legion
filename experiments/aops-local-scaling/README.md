@@ -1,33 +1,31 @@
-# Local AoPS scaling pilot
+# Local SmallMath scaling pilot
 
-Reuse the existing aops-math tasks at revision
-`46ab5e618aff64fd5e148297a785e1a3bb1bfc84`. One fixed operator on port 8000
+Use the public SmallMath Harbor tasks at revision
+`57dbf3f7e83aa8c5c980387a2216d7bb87e4e7cc`. One fixed operator on port 8000
 works with 0, 1, or 3 workers on port 8001. Only the operator's exact-answer
-Harbor reward counts. Six fixed problems (four “sometimes”, two “hard”, from
-the existing sweep) give 18 cells. No task or grader modifications, HF Jobs,
+Harbor reward counts. Six fixed problems (the first two tasks at each of levels 3, 4, and 5
+in the pinned subset indexes) give 18 cells. No task or grader modifications, HF Jobs,
 Spaces, sandboxes, or buckets are involved.
 
 ## Prepare
 
 Python 3.12+, uv, Docker with Compose, access to both model endpoints from
-host and containers, and HF read access to `HuggingFaceSwarms/aops-math-bench`
-are required. Set credentials in your shell; never commit them:
+host and containers, and public downloads from `HuggingFaceSwarms/SmallMath`
+are required. No HF token or login is needed. Set credentials in your shell; never commit them:
 
 ```sh
 uv sync --all-extras
-export HF_TOKEN='<dataset read token>'
 export OPERATOR_API_KEY='<port 8000 key>'
 export WORKER_API_KEY='<port 8001 key>'
 export OPERATOR_CONTEXT_WINDOW='<verified positive integer from server configuration>'
-hf auth login --add-to-git-credential
 ```
 
 The operator model is `RadixArk/Qwen3.8-Flash-Next-NVFP4`; the worker is
 `qwen3.8-27b`, reporting 262144 context tokens. Port 8000 does not report its
 context window via `/v1/models`: obtain the actual served limit, rather than
 guessing. Sampling uses the servers' existing defaults; keep server settings
-unchanged and record them with your run notes. An HF token must actually have
-access to this private dataset. The driver checks access before starting services.
+unchanged and record them with your run notes. The driver checks public dataset access before starting services. An optional
+HF token can increase download rate limits, but is not required.
 
 ## Run
 
@@ -38,7 +36,7 @@ uv run python experiments/aops-local-scaling/run.py --plan
 uv run python experiments/aops-local-scaling/run.py --smoke
 uv run python experiments/aops-local-scaling/run.py --smoke --smoke-workers 3
 uv run python experiments/aops-local-scaling/run.py
-uv run --with matplotlib python experiments/aops-local-scaling/score.py runs/aops-local-scaling
+uv run --with matplotlib python experiments/aops-local-scaling/score.py runs/smallmath-local-scaling
 ```
 
 The smoke problem is outside the measured subset. Inspect its driver log,
@@ -99,15 +97,19 @@ Preserve logs and verify shutdown before marking an interrupted receipt as
 negative trend is a valid pilot result. This configuration does not claim to
 reproduce the unavailable reference screenshot exactly.
 
-## Dataset access errors
+## Dataset and compatibility
 
-A successful HF login does not grant access to this private dataset. A hidden
-repository may return 404 for both `main` and the pinned revision. Open
-<https://huggingface.co/datasets/HuggingFaceSwarms/aops-math-bench> in your browser
-while signed in. If it is visible there, ensure `HF_TOKEN` belongs to that account
-and has repository read permission; an exported token overrides a saved login.
-If the page is also inaccessible, request access from the dataset owner or
-confirm the repository has not moved. Do not change the pinned revision to
-`main` to bypass an access failure. The driver reports authentication, hidden
-repository, and missing revision failures separately and starts no services
-when this check fails.
+The experiment folder and script paths retain their original `aops-local-scaling`
+name so existing commands still work. The task source, run names and default
+result root now use SmallMath; old AoPS results and smoke receipts are not reused.
+Use a fresh root for this dataset. No Legion API or task grader changed.
+
+Measured tasks are `smallmath-0121`, `smallmath-0154` (level 3),
+`smallmath-0032`, `smallmath-0036` (level 4), and `smallmath-0037`,
+`smallmath-0039` (level 5). Smoke uses `smallmath-0158` (level 3).
+Selection uses pinned index order, not observed model performance.
+
+SmallMath reuses the AoPS exact-number verifier and the same answer-file contract.
+Its source is MathArena/smallmath and its license is CC BY-NC-SA 4.0; retain the
+upstream attribution and license when redistributing task materials. See
+<https://huggingface.co/datasets/HuggingFaceSwarms/SmallMath>.

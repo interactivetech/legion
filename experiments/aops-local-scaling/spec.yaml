@@ -1,4 +1,4 @@
-name: ${RUN_NAME:-aops-local-smoke}
+name: ${RUN_NAME:-smallmath-local-smoke}
 compute: local
 model: RadixArk/Qwen3.8-Flash-Next-NVFP4
 naming: consecutive-id
@@ -8,9 +8,9 @@ inference:
   context_window: ${OPERATOR_CONTEXT_WINDOW}
   max_working: 1
 task:
-  repo: https://huggingface.co/datasets/HuggingFaceSwarms/aops-math-bench
-  revision: 46ab5e618aff64fd5e148297a785e1a3bb1bfc84
-  selector: math-${TASK_ID:-0449505ca1df8892}
+  repo: https://huggingface.co/datasets/HuggingFaceSwarms/SmallMath
+  revision: 57dbf3f7e83aa8c5c980387a2216d7bb87e4e7cc
+  selector: ${TASK_ID:-smallmath-0121}
 agents:
   roles:
     operator:

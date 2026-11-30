@@ -60,7 +60,7 @@ def main(root):
     ax.set(xticks=[1, 2, 4], xticklabels=['1\n0 workers', '2\n1 worker', '4\n3 workers'],
            ylim=(-2, 102), xlabel='Total agents (one fixed operator)',
            ylabel='Exact-answer accuracy (%)',
-           title=f'AoPS local pilot: {len(paired)} paired problems')
+           title=f'SmallMath local pilot: {len(paired)} paired problems')
     ax.grid(axis='y', alpha=.25)
     fig.text(.5, .01, 'More agents receive more compute; small sample, bootstrap intervals.',
              ha='center', fontsize=8)

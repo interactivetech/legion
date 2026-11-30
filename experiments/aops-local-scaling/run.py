@@ -1,4 +1,4 @@
-"""Local AoPS pilot. Run with uv run python experiments/aops-local-scaling/run.py."""
+"""Local SmallMath pilot. Run with uv run python experiments/aops-local-scaling/run.py."""
 import argparse
 import asyncio
 import json
@@ -20,11 +20,13 @@ from legion.harbor.spec import Spec
 
 HERE = Path(__file__).resolve().parent
 PROBLEMS = [
-    '0449505ca1df8892', '047764a79a24a2c6', '078d166162d6e29e',
-    '09e1f86ee82b46fc', '008d3c8967c2778b', '09553135b39563f9',
+    'smallmath-0121', 'smallmath-0154',  # level 3, first two in the pinned subset
+    'smallmath-0032', 'smallmath-0036',  # level 4
+    'smallmath-0037', 'smallmath-0039',  # level 5
 ]
-REVISION = '46ab5e618aff64fd5e148297a785e1a3bb1bfc84'
-REPO = 'HuggingFaceSwarms/aops-math-bench'
+SMOKE_PROBLEM = 'smallmath-0158'  # level 3, excluded from measured tasks
+REVISION = '57dbf3f7e83aa8c5c980387a2216d7bb87e4e7cc'
+REPO = 'HuggingFaceSwarms/SmallMath'
 
 
 def receipt(path, data):
@@ -90,13 +92,13 @@ async def attempt(root, problem, workers, number):
     board_dir.mkdir()
     board = Resource({}, state_dir=board_dir, agents=[], secrets=[])
     data = {'problem': problem, 'workers': workers, 'agents': workers + 1,
-            'attempt': number, 'outcome': 'running', 'revision': REVISION}
+            'attempt': number, 'outcome': 'running', 'revision': REVISION, 'repo': REPO}
     receipt(folder / 'attempt.json', data)
     try:
         await board.start()
         env = {k: v for k, v in os.environ.items() if not k.startswith('LEGION_')}
         env.update(BOARD_URL=board.url, MSGBOARD_OPERATOR_TOKEN=board.operator_token,
-                   RUN_NAME=f'aops-{problem}-w{workers}-r{number}', TASK_ID=problem,
+                   RUN_NAME=f'smallmath-{problem}-w{workers}-r{number}', TASK_ID=problem,
                    WORKERS=str(workers))
         # Validate without resolving or downloading task data.
         previous = dict(os.environ)
@@ -121,27 +123,20 @@ async def attempt(root, problem, workers, number):
 
 
 def check_dataset_access():
-    """Distinguish missing credentials, hidden repositories, and missing revisions."""
-    api = HfApi()
-    try:
-        api.whoami()
-    except HfHubHTTPError:
-        raise SystemExit('HF authentication failed. Set a valid HF_TOKEN or run hf auth login. '
-                         'Never paste the token into logs or chat.') from None
+    """Check public task availability without requiring a Hugging Face login."""
+    api = HfApi(token=False)
     try:
         api.dataset_info(REPO, revision=REVISION)
     except RevisionNotFoundError:
         raise SystemExit(f'Dataset is accessible, but revision {REVISION} is unavailable. '
                          'Do not substitute main: verify the pinned experiment revision.') from None
     except RepositoryNotFoundError:
-        raise SystemExit(f'HF authentication succeeded, but {REPO} is not accessible. '
-                         'This private dataset may be hidden from your account/token, '
-                         'or may have moved. Open https://huggingface.co/datasets/' + REPO +
-                         ' while signed in. Request dataset access or grant your fine-grained '
-                         'token read access. Changing the revision will not fix repo access.') from None
+        raise SystemExit(f'Public dataset {REPO} is unavailable. Check '
+                         f'https://huggingface.co/datasets/{REPO}; '
+                         'this experiment does not require HF login.') from None
     except HfHubHTTPError as exc:
         raise SystemExit(f'Dataset access check failed (HTTP {exc.response.status_code}). '
-                         'Check dataset permissions and HF service availability.') from None
+                         'Check HF service availability or rate limits.') from None
 
 
 async def main(args):
@@ -154,7 +149,7 @@ async def main(args):
             raise SystemExit(f'Set {name}; see README.md')
     if int(os.environ['OPERATOR_CONTEXT_WINDOW']) <= 0:
         raise SystemExit('OPERATOR_CONTEXT_WINDOW must be positive')
-    # Fail before starting any services if private task access is missing.
+    # Fail before starting any services if the public dataset is unavailable.
     await asyncio.to_thread(check_dataset_access)
     await asyncio.to_thread(subprocess.run, ['docker', 'compose', 'version'], check=True)
     root = args.root.resolve()
@@ -164,9 +159,9 @@ async def main(args):
     if not args.smoke:
         for size in (1, 3):
             if not any(json.loads(p.read_text()).get('outcome') == 'completed'
-                       for p in root.glob(f'0a0a3441f0618813-w{size}-r*/attempt.json')):
+                       for p in root.glob(f'{SMOKE_PROBLEM}-w{size}-r*/attempt.json')):
                 raise SystemExit('Complete --smoke --smoke-workers 1 and 3 before the matrix')
-    cells = [('0a0a3441f0618813', args.smoke_workers)] if args.smoke else [
+    cells = [(SMOKE_PROBLEM, args.smoke_workers)] if args.smoke else [
         (problem, workers) for index, problem in enumerate(PROBLEMS)
         for workers in ([0, 1, 3][index % 3:] + [0, 1, 3][:index % 3])]
     pending = []
@@ -195,7 +190,7 @@ async def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path('runs/aops-local-scaling'))
+    parser.add_argument('--root', type=Path, default=Path('runs/smallmath-local-scaling'))
     parser.add_argument('--minutes', type=float, default=120)
     parser.add_argument('--plan', action='store_true')
     parser.add_argument('--smoke', action='store_true')
