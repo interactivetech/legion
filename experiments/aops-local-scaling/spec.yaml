@@ -17,6 +17,7 @@ agents:
       count: 1
       role_file: operator.md
       loop:
+        resume_prompt: ""
         prompt: Solve the problem. If teammates are present, assign different approaches and check their reports. Write your current best answer early.
         every: 24h
         on: [message_board.channel, message_board.mention]
@@ -29,7 +30,7 @@ agents:
           agent_output_tokens: 4096
           max_rounds: 4
         final:
-          prompt: Read all available reports, check disagreements, and write only your final exact answer to /app/answer.txt. Finish within 60 seconds.
+          prompt: Read all available reports, check disagreements, and write only your final exact answer to /app/answer.txt. Finish promptly; write the answer before further discussion.
     worker:
       count: ${WORKERS:-1}
       role_file: worker.md
@@ -40,6 +41,7 @@ agents:
         context_window: 262144
         max_working: 3
       loop:
+        resume_prompt: ""
         prompt: Read the board, claim an approach different from other workers, solve or independently check it, and report evidence to the operator. Write your candidate to /app/answer.txt.
         every: 24h
         on: [message_board.mention]
@@ -68,7 +70,7 @@ environment:
 workers:
   agents_per_worker: 3
   max_working_per_worker: 3
-  turn_timeout: 60s
+  turn_timeout: 180s
 limits:
-  run_timeout_seconds: 240
+  run_timeout_seconds: 600
   agent_max_turns: 30

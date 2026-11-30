@@ -28,6 +28,8 @@ PROBLEMS = [
 SMOKE_PROBLEM = 'smallmath-0158'  # level 3, excluded from measured tasks
 REVISION = '57dbf3f7e83aa8c5c980387a2216d7bb87e4e7cc'
 REPO = 'HuggingFaceSwarms/SmallMath'
+CELL_SECONDS = 600
+PROTOCOL = 2
 
 
 def receipt(path, data):
@@ -45,9 +47,10 @@ def cli(folder, env, *args, timeout=90):
 def execute(folder, env, swarm):
     started = time.monotonic()
     bundle = None
+    forced_stop = False
     try:
         cli(folder, env, 'launch', str(folder / 'spec.yaml'), '--strict')
-        while time.monotonic() - started < 240:
+        while time.monotonic() - started < CELL_SECONDS:
             bundles = list((folder / '.legion').glob('*/run.json'))
             if bundles:
                 bundle = bundles[0].parent
@@ -63,12 +66,13 @@ def execute(folder, env, swarm):
                 except httpx.HTTPError:
                     pass  # The controller can exit between discovery and the status request.
             time.sleep(2)
+        forced_stop = bundle is None
     finally:
         current = folder / '.legion/current'
         if current.exists():
             # Only address this attempt's controller, never the caller's current swarm.
             stop_env = dict(env, LEGION_CURRENT=str(current))
-            cli(folder, stop_env, 'stop', swarm, '--delete', '--yes', timeout=120)
+            cli(folder, stop_env, 'stop', swarm, '--delete', '--yes', timeout=240)
         deadline = time.monotonic() + 120
         while bundle is None and time.monotonic() < deadline:
             bundles = list((folder / '.legion').glob('*/run.json'))
@@ -82,6 +86,9 @@ def execute(folder, env, swarm):
     interruptions = interrupted_turns(bundle)
     outcome = result.outcome.value
     reasons = list(result.reasons)
+    if forced_stop:
+        outcome = 'timeout'
+        reasons.append('Driver watchdog expired before normal run completion')
     if interruptions:
         outcome = 'timeout' if any(i['reason'] == 'timeout' for i in interruptions) else 'harness_error'
         reasons.extend(f"{i['agent']}: turn interrupted ({i['reason']})" for i in interruptions)
@@ -99,7 +106,8 @@ async def attempt(root, problem, workers, number):
     board_dir.mkdir()
     board = Resource({}, state_dir=board_dir, agents=[], secrets=[])
     data = {'problem': problem, 'workers': workers, 'agents': workers + 1,
-            'attempt': number, 'outcome': 'running', 'revision': REVISION, 'repo': REPO}
+            'attempt': number, 'outcome': 'running', 'revision': REVISION, 'repo': REPO,
+            'protocol': PROTOCOL, 'cell_timeout_s': CELL_SECONDS}
     receipt(folder / 'attempt.json', data)
     try:
         await board.start()
@@ -166,6 +174,7 @@ async def main(args):
     if not args.smoke:
         for size in (1, 3):
             if not any(completed(json.loads(p.read_text()))
+                       and json.loads(p.read_text()).get('protocol') == PROTOCOL
                        for p in root.glob(f'{SMOKE_PROBLEM}-w{size}-r*/attempt.json')):
                 raise SystemExit('Complete --smoke --smoke-workers 1 and 3 before the matrix')
     cells = [(SMOKE_PROBLEM, args.smoke_workers)] if args.smoke else [
@@ -175,6 +184,8 @@ async def main(args):
     for problem, workers in cells:
         prior = sorted(root.glob(f'{problem}-w{workers}-r*/attempt.json'))
         records = [json.loads(p.read_text()) for p in prior]
+        if any(r.get('protocol') != PROTOCOL for r in records) and not args.smoke:
+            raise SystemExit('Timing protocol changed: use a fresh --root and repeat both smokes')
         if any(r['outcome'] == 'running' for r in records):
             raise SystemExit(f'Unfinished attempt for {problem}/w{workers}: inspect before resuming')
         if any(completed(r) for r in records) or len(records) >= 2:
@@ -183,14 +194,14 @@ async def main(args):
     retries = []
     initial_end = min(end, time.monotonic() + 90 * 60)
     for problem, workers, number in pending:
-        if time.monotonic() + 300 > initial_end:
+        if time.monotonic() + CELL_SECONDS > initial_end:
             break
         print(f'Running {problem}, workers={workers}, attempt={number}', flush=True)
         data = await attempt(root, problem, workers, number)
         if data['outcome'] != 'completed' and number == 0:
             retries.append((problem, workers, 1))
     for problem, workers, number in retries:
-        if time.monotonic() + 300 > end:
+        if time.monotonic() + CELL_SECONDS > end:
             break
         await attempt(root, problem, workers, number)
 

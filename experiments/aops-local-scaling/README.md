@@ -55,7 +55,7 @@ report evidence. The baseline operator receives the same instructions and time.
 The driver strips inherited `LEGION_*` settings to avoid targeting another run.
 
 The loop runs for 150 seconds from each role's first turn, then the operator
-receives a final review prompt. Turns have a 60-second timeout. Each agent has
+receives a final review prompt. Turns have a 180-second timeout. Each agent has
 a 4096-output-token loop threshold; this is checked between turns and can
 overshoot, and the final prompt has its own allowance. Reports can wake agents;
 workers are capped at two wakes and the operator at three. More workers receive
@@ -64,7 +64,7 @@ more total compute. This is not an equal-compute comparison or a hard token cap.
 The first pass has a 90-minute admission budget; remaining time permits one
 retry of each infrastructure failure. Completed wrong answers are never retried.
 Conditions rotate across problems. `--minutes` defaults to 120; no new attempt
-starts with less than five minutes left. Five minutes per cell is a target:
+starts with less than ten minutes left. The driver allows up to ten minutes per cell:
 launch or cleanup can overrun, and cleanup is allowed to finish safely after
 the admission deadline. If the smoke cannot meet the schedule, revise and
 freeze the protocol before any measured runs. The CLI `--plan` is offline.
@@ -122,5 +122,27 @@ interrupted every model turn. The driver and scorer therefore also inspect
 outcomes, excluded from scores and smoke qualification, including older receipts
 that said `completed`. A failed smoke is eligible for one retry; its original
 logs are retained. Do not launch the matrix until the smoke completes without
-interruptions. The current 60-second turn timeout must be validated against your
+interruptions. The current 180-second turn timeout must be validated against your
 model latency; host-side model preflight alone does not validate a full task turn.
+
+## Timing protocol 2 (after the first failed smoke)
+
+Cold setup took about 90 seconds. The previous 240-second watchdog stopped the
+run just as its 150-second solving phase ended, before final synthesis could
+finish. Turns now allow 180 seconds, and the driver watchdog allows 600 seconds
+including startup. Watchdog stops are explicitly classified as timeouts, even
+if the final verifier returns zero normally. Automatic resume prompts after a
+stuck turn are disabled; a timeout remains a failed attempt rather than creating
+unplanned extra work.
+
+Rerun the existing `--smoke` command: it retains r0 and makes r1. Alternatively,
+use a fresh `--root runs/smallmath-v2` for both smokes and the measured run.
+Receipts record protocol 2; measured runs reject roots containing older protocol
+cells. Do not run old and new driver versions simultaneously.
+
+The two-hour limit still controls admission, but this wider safety allowance
+means the 18-cell matrix is not guaranteed to finish in two hours. Inspect both
+smoke durations before committing to that matrix; report missing cells honestly.
+A successful quick connectivity probe is not evidence that a full model/tool
+turn meets its deadline. If the longer smoke still times out, inspect Pi and
+restricted-container network logs before further increasing timeouts.
