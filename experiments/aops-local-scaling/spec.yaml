@@ -1,0 +1,74 @@
+name: ${RUN_NAME:-aops-local-smoke}
+compute: local
+model: RadixArk/Qwen3.8-Flash-Next-NVFP4
+naming: consecutive-id
+inference:
+  urls: [http://100.36.106.121:8000/v1]
+  api_key_env: OPERATOR_API_KEY
+  context_window: ${OPERATOR_CONTEXT_WINDOW}
+  max_working: 1
+task:
+  repo: https://huggingface.co/datasets/HuggingFaceSwarms/aops-math-bench
+  revision: 46ab5e618aff64fd5e148297a785e1a3bb1bfc84
+  selector: math-${TASK_ID:-0449505ca1df8892}
+agents:
+  roles:
+    operator:
+      count: 1
+      role_file: operator.md
+      loop:
+        prompt: Solve the problem. If teammates are present, assign different approaches and check their reports. Write your current best answer early.
+        every: 24h
+        on: [message_board.channel, message_board.mention]
+        wake:
+          min_gap: 20s
+          max: 3
+        while:
+          until: 150s
+          until_from: first_turn
+          agent_output_tokens: 4096
+          max_rounds: 4
+        final:
+          prompt: Read all available reports, check disagreements, and write only your final exact answer to /app/answer.txt. Finish within 60 seconds.
+    worker:
+      count: ${WORKERS:-1}
+      role_file: worker.md
+      model: qwen3.8-27b
+      inference:
+        urls: [http://100.36.106.121:8001/v1]
+        api_key_env: WORKER_API_KEY
+        context_window: 262144
+        max_working: 3
+      loop:
+        prompt: Read the board, claim an approach different from other workers, solve or independently check it, and report evidence to the operator. Write your candidate to /app/answer.txt.
+        every: 24h
+        on: [message_board.mention]
+        wake:
+          min_gap: 20s
+          max: 2
+        while:
+          until: 150s
+          until_from: first_turn
+          agent_output_tokens: 4096
+          max_rounds: 3
+resources:
+  message_board:
+    url: ${BOARD_URL}
+    token_env: MSGBOARD_OPERATOR_TOKEN
+    channels: [general]
+    wake: [channel, mention]
+    rules:
+      max_len: 2000
+      min_post_gap: 5s
+      max_posts: 20
+      max_channels: 1
+tools: [message_board.post, message_board.read, message_board.wait]
+environment:
+  backend: docker
+workers:
+  agents_per_worker: 3
+  max_working_per_worker: 3
+  turn_timeout: 60s
+limits:
+  run_timeout_seconds: 240
+  agent_max_turns: 30

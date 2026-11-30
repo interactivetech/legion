@@ -1,0 +1,100 @@
+# Local AoPS scaling pilot
+
+Reuse the existing aops-math tasks at revision
+`46ab5e618aff64fd5e148297a785e1a3bb1bfc84`. One fixed operator on port 8000
+works with 0, 1, or 3 workers on port 8001. Only the operator's exact-answer
+Harbor reward counts. Six fixed problems (four “sometimes”, two “hard”, from
+the existing sweep) give 18 cells. No task or grader modifications, HF Jobs,
+Spaces, sandboxes, or buckets are involved.
+
+## Prepare
+
+Python 3.12+, uv, Docker with Compose, access to both model endpoints from
+host and containers, and HF read access to `HuggingFaceSwarms/aops-math-bench`
+are required. Set credentials in your shell; never commit them:
+
+```sh
+uv sync --all-extras
+export HF_TOKEN='<dataset read token>'
+export OPERATOR_API_KEY='<port 8000 key>'
+export WORKER_API_KEY='<port 8001 key>'
+export OPERATOR_CONTEXT_WINDOW='<verified positive integer from server configuration>'
+hf auth login --add-to-git-credential
+```
+
+The operator model is `RadixArk/Qwen3.8-Flash-Next-NVFP4`; the worker is
+`qwen3.8-27b`, reporting 262144 context tokens. Port 8000 does not report its
+context window via `/v1/models`: obtain the actual served limit, rather than
+guessing. Sampling uses the servers' existing defaults; keep server settings
+unchanged and record them with your run notes. An HF token must actually have
+access to this private dataset. The driver checks access before starting services.
+
+## Run
+
+From the repository root:
+
+```sh
+uv run python experiments/aops-local-scaling/run.py --plan
+uv run python experiments/aops-local-scaling/run.py --smoke
+uv run python experiments/aops-local-scaling/run.py --smoke --smoke-workers 3
+uv run python experiments/aops-local-scaling/run.py
+uv run --with matplotlib python experiments/aops-local-scaling/score.py runs/aops-local-scaling
+```
+
+The smoke problem is outside the measured subset. Inspect its driver log,
+board export, operator answer and verifier result before launching the matrix.
+The second smoke uses three workers; confirm startup, latency and container
+memory before trusting the two-hour schedule. Both smoke sizes must complete
+before the driver admits measured runs.
+Strict launch preflight checks both configured models' structured tool calling.
+A worker replica count of zero still leaves its endpoint configured and checked.
+
+Each cell starts a fresh board, then launches through `legion launch` in its
+own private working directory. Both role workers use the same localhost board
+through socket proxies; containers do not need to reach host localhost.
+The operator is always `agent-001`. Workers claim different approaches and
+report evidence. The baseline operator receives the same instructions and time.
+The driver strips inherited `LEGION_*` settings to avoid targeting another run.
+
+The loop runs for 150 seconds from each role's first turn, then the operator
+receives a final review prompt. Turns have a 60-second timeout. Each agent has
+a 4096-output-token loop threshold; this is checked between turns and can
+overshoot, and the final prompt has its own allowance. Reports can wake agents;
+workers are capped at two wakes and the operator at three. More workers receive
+more total compute. This is not an equal-compute comparison or a hard token cap.
+
+The first pass has a 90-minute admission budget; remaining time permits one
+retry of each infrastructure failure. Completed wrong answers are never retried.
+Conditions rotate across problems. `--minutes` defaults to 120; no new attempt
+starts with less than five minutes left. Five minutes per cell is a target:
+launch or cleanup can overrun, and cleanup is allowed to finish safely after
+the admission deadline. If the smoke cannot meet the schedule, revise and
+freeze the protocol before any measured runs. The CLI `--plan` is offline.
+
+## Results and recovery
+
+Each attempt saves an atomic `attempt.json`, `driver.log`, latest controller
+`status.json` (usage/health diagnostics), board exports, and the native local
+bundle. Credentials remain in protected board/current files, not receipts.
+Directories are mode 0700. Keep the entire result root private.
+The scorer uses `legion.results.load`, writes attempt-level `scores.csv` and
+`summary.json`, and plots `accuracy.png` / `accuracy.svg` only when at least
+one problem completed at all three sizes. Intervals resample the common set
+of problems with a fixed bootstrap seed; six problems give coarse, uncertain
+estimates. No curve is manufactured for missing data. Worker rewards are
+available in native bundles, but never included in the team score.
+
+Rerun the same command/root to resume: completed cells are skipped, and cells
+with one settled infrastructure failure get one more attempt. A receipt still
+marked `running` requires manual inspection. Unexpected driver failures abort
+admission rather than silently continuing with potentially live containers.
+Inspect `.legion/current` in that attempt directory, then stop only its run:
+
+```sh
+LEGION_CURRENT=/absolute/attempt/.legion/current uv run legion stop <swarm> --delete --yes
+```
+
+Preserve logs and verify shutdown before marking an interrupted receipt as
+`driver_error`. Do not delete unrelated containers or controllers. A flat or
+negative trend is a valid pilot result. This configuration does not claim to
+reproduce the unavailable reference screenshot exactly.

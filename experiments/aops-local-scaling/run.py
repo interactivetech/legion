@@ -1,0 +1,178 @@
+"""Local AoPS pilot. Run with uv run python experiments/aops-local-scaling/run.py."""
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+from huggingface_hub import HfApi
+
+from legion import results
+from legion.current import read_current
+from legion.harbor.builtin.resources.message_board import Resource
+from legion.harbor.spec import Spec
+
+HERE = Path(__file__).resolve().parent
+PROBLEMS = [
+    '0449505ca1df8892', '047764a79a24a2c6', '078d166162d6e29e',
+    '09e1f86ee82b46fc', '008d3c8967c2778b', '09553135b39563f9',
+]
+REVISION = '46ab5e618aff64fd5e148297a785e1a3bb1bfc84'
+REPO = 'HuggingFaceSwarms/aops-math-bench'
+
+
+def receipt(path, data):
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(data, indent=2) + '\n')
+    temporary.replace(path)
+
+
+def cli(folder, env, *args, timeout=90):
+    with (folder / 'driver.log').open('ab') as log:
+        subprocess.run([sys.executable, '-m', 'legion.cli', *args], cwd=folder,
+                       env=env, stdout=log, stderr=log, check=True, timeout=timeout)
+
+
+def execute(folder, env, swarm):
+    started = time.monotonic()
+    bundle = None
+    try:
+        cli(folder, env, 'launch', str(folder / 'spec.yaml'), '--strict')
+        while time.monotonic() - started < 240:
+            bundles = list((folder / '.legion').glob('*/run.json'))
+            if bundles:
+                bundle = bundles[0].parent
+                break
+            info = read_current(folder / '.legion/current')
+            if info:
+                try:
+                    response = httpx.get(info['url'] + '/swarms/' + swarm,
+                                         headers={'Authorization': 'Bearer ' + info['token']},
+                                         timeout=3)
+                    response.raise_for_status()
+                    receipt(folder / 'status.json', response.json())
+                except httpx.HTTPError:
+                    pass  # The controller can exit between discovery and the status request.
+            time.sleep(2)
+    finally:
+        current = folder / '.legion/current'
+        if current.exists():
+            # Only address this attempt's controller, never the caller's current swarm.
+            stop_env = dict(env, LEGION_CURRENT=str(current))
+            cli(folder, stop_env, 'stop', swarm, '--delete', '--yes', timeout=120)
+        deadline = time.monotonic() + 120
+        while bundle is None and time.monotonic() < deadline:
+            bundles = list((folder / '.legion').glob('*/run.json'))
+            if bundles:
+                bundle = bundles[0].parent
+                break
+            time.sleep(2)
+    if bundle is None:
+        raise RuntimeError('No final bundle; inspect driver.log and stop this attempt before resuming')
+    result = results.load(bundle)
+    return {'bundle': str(bundle), 'outcome': result.outcome.value,
+            'reasons': result.reasons, 'duration_s': time.monotonic() - started}
+
+
+async def attempt(root, problem, workers, number):
+    folder = root / f'{problem}-w{workers}-r{number}'
+    folder.mkdir()
+    os.chmod(folder, 0o700)
+    for name in ('spec.yaml', 'operator.md', 'worker.md'):
+        shutil.copyfile(HERE / name, folder / name)
+    board_dir = folder / 'board'
+    board_dir.mkdir()
+    board = Resource({}, state_dir=board_dir, agents=[], secrets=[])
+    data = {'problem': problem, 'workers': workers, 'agents': workers + 1,
+            'attempt': number, 'outcome': 'running', 'revision': REVISION}
+    receipt(folder / 'attempt.json', data)
+    try:
+        await board.start()
+        env = {k: v for k, v in os.environ.items() if not k.startswith('LEGION_')}
+        env.update(BOARD_URL=board.url, MSGBOARD_OPERATOR_TOKEN=board.operator_token,
+                   RUN_NAME=f'aops-{problem}-w{workers}-r{number}', TASK_ID=problem,
+                   WORKERS=str(workers))
+        # Validate without resolving or downloading task data.
+        previous = dict(os.environ)
+        try:
+            os.environ.update(env)
+            Spec.load(folder / 'spec.yaml')
+        finally:
+            os.environ.clear()
+            os.environ.update(previous)
+        data.update(await asyncio.to_thread(execute, folder, env, env['RUN_NAME']))
+    except Exception as exc:
+        data.update(outcome='driver_error', reasons=[type(exc).__name__])
+        raise
+    finally:
+        try:
+            (board_dir / 'export').mkdir(exist_ok=True)
+            await board.export(board_dir / 'export')
+        finally:
+            await board.stop()
+            receipt(folder / 'attempt.json', data)
+    return data
+
+
+async def main(args):
+    if args.plan:
+        print(json.dumps({'revision': REVISION, 'problems': PROBLEMS,
+                          'worker_counts': [0, 1, 3], 'cells': 18}, indent=2))
+        return
+    for name in ('OPERATOR_API_KEY', 'WORKER_API_KEY', 'OPERATOR_CONTEXT_WINDOW'):
+        if not os.environ.get(name):
+            raise SystemExit(f'Set {name}; see README.md')
+    if int(os.environ['OPERATOR_CONTEXT_WINDOW']) <= 0:
+        raise SystemExit('OPERATOR_CONTEXT_WINDOW must be positive')
+    # Fail before starting any services if private task access is missing.
+    await asyncio.to_thread(HfApi().dataset_info, REPO, revision=REVISION)
+    await asyncio.to_thread(subprocess.run, ['docker', 'compose', 'version'], check=True)
+    root = args.root.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    os.chmod(root, 0o700)
+    end = time.monotonic() + args.minutes * 60
+    if not args.smoke:
+        for size in (1, 3):
+            if not any(json.loads(p.read_text()).get('outcome') == 'completed'
+                       for p in root.glob(f'0a0a3441f0618813-w{size}-r*/attempt.json')):
+                raise SystemExit('Complete --smoke --smoke-workers 1 and 3 before the matrix')
+    cells = [('0a0a3441f0618813', args.smoke_workers)] if args.smoke else [
+        (problem, workers) for index, problem in enumerate(PROBLEMS)
+        for workers in ([0, 1, 3][index % 3:] + [0, 1, 3][:index % 3])]
+    pending = []
+    for problem, workers in cells:
+        prior = sorted(root.glob(f'{problem}-w{workers}-r*/attempt.json'))
+        records = [json.loads(p.read_text()) for p in prior]
+        if any(r['outcome'] == 'running' for r in records):
+            raise SystemExit(f'Unfinished attempt for {problem}/w{workers}: inspect before resuming')
+        if any(r['outcome'] == 'completed' for r in records) or len(records) >= 2:
+            continue
+        pending.append((problem, workers, len(records)))
+    retries = []
+    initial_end = min(end, time.monotonic() + 90 * 60)
+    for problem, workers, number in pending:
+        if time.monotonic() + 300 > initial_end:
+            break
+        print(f'Running {problem}, workers={workers}, attempt={number}', flush=True)
+        data = await attempt(root, problem, workers, number)
+        if data['outcome'] != 'completed' and number == 0:
+            retries.append((problem, workers, 1))
+    for problem, workers, number in retries:
+        if time.monotonic() + 300 > end:
+            break
+        await attempt(root, problem, workers, number)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=Path('runs/aops-local-scaling'))
+    parser.add_argument('--minutes', type=float, default=120)
+    parser.add_argument('--plan', action='store_true')
+    parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--smoke-workers', type=int, choices=(1, 3), default=1)
+    asyncio.run(main(parser.parse_args()))
