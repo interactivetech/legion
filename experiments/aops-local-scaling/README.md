@@ -113,3 +113,14 @@ SmallMath reuses the AoPS exact-number verifier and the same answer-file contrac
 Its source is MathArena/smallmath and its license is CC BY-NC-SA 4.0; retain the
 upstream attribution and license when redistributing task materials. See
 <https://huggingface.co/datasets/HuggingFaceSwarms/SmallMath>.
+
+## Turn timeouts
+
+A Harbor verifier may return zero and close normally even when the controller
+interrupted every model turn. The driver and scorer therefore also inspect
+`turn_interrupted` events in the public event export. Such runs are infrastructure
+outcomes, excluded from scores and smoke qualification, including older receipts
+that said `completed`. A failed smoke is eligible for one retry; its original
+logs are retained. Do not launch the matrix until the smoke completes without
+interruptions. The current 60-second turn timeout must be validated against your
+model latency; host-side model preflight alone does not validate a full task turn.

@@ -5,6 +5,8 @@ import json
 import random
 from pathlib import Path
 
+from evidence import completed
+
 from legion import results
 
 
@@ -16,7 +18,7 @@ def main(root):
         if row.get('bundle'):
             run = results.load(row['bundle'])
             operator = next((a for a in run.agents if a.name == 'agent-001'), None)
-            row['score'] = (operator.reward if run.outcome.completed and operator else None)
+            row['score'] = (operator.reward if run.outcome.completed and operator and completed(row) else None)
         else:
             row['score'] = None
         rows.append(row)

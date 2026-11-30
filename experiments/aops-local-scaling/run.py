@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import httpx
+from evidence import completed, interrupted_turns
 from huggingface_hub import HfApi
 from huggingface_hub.errors import HfHubHTTPError, RepositoryNotFoundError, RevisionNotFoundError
 
@@ -78,8 +79,14 @@ def execute(folder, env, swarm):
     if bundle is None:
         raise RuntimeError('No final bundle; inspect driver.log and stop this attempt before resuming')
     result = results.load(bundle)
-    return {'bundle': str(bundle), 'outcome': result.outcome.value,
-            'reasons': result.reasons, 'duration_s': time.monotonic() - started}
+    interruptions = interrupted_turns(bundle)
+    outcome = result.outcome.value
+    reasons = list(result.reasons)
+    if interruptions:
+        outcome = 'timeout' if any(i['reason'] == 'timeout' for i in interruptions) else 'harness_error'
+        reasons.extend(f"{i['agent']}: turn interrupted ({i['reason']})" for i in interruptions)
+    return {'bundle': str(bundle), 'outcome': outcome,
+            'reasons': reasons, 'duration_s': time.monotonic() - started}
 
 
 async def attempt(root, problem, workers, number):
@@ -158,7 +165,7 @@ async def main(args):
     end = time.monotonic() + args.minutes * 60
     if not args.smoke:
         for size in (1, 3):
-            if not any(json.loads(p.read_text()).get('outcome') == 'completed'
+            if not any(completed(json.loads(p.read_text()))
                        for p in root.glob(f'{SMOKE_PROBLEM}-w{size}-r*/attempt.json')):
                 raise SystemExit('Complete --smoke --smoke-workers 1 and 3 before the matrix')
     cells = [(SMOKE_PROBLEM, args.smoke_workers)] if args.smoke else [
@@ -170,7 +177,7 @@ async def main(args):
         records = [json.loads(p.read_text()) for p in prior]
         if any(r['outcome'] == 'running' for r in records):
             raise SystemExit(f'Unfinished attempt for {problem}/w{workers}: inspect before resuming')
-        if any(r['outcome'] == 'completed' for r in records) or len(records) >= 2:
+        if any(completed(r) for r in records) or len(records) >= 2:
             continue
         pending.append((problem, workers, len(records)))
     retries = []
