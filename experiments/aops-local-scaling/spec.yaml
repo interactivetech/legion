@@ -25,7 +25,7 @@ agents:
           min_gap: 20s
           max: 3
         while:
-          until: 150s
+          until: ${SOLVE_WINDOW:-150s}
           until_from: first_turn
           agent_output_tokens: 4096
           max_rounds: 4
@@ -49,7 +49,7 @@ agents:
           min_gap: 20s
           max: 2
         while:
-          until: 150s
+          until: ${SOLVE_WINDOW:-150s}
           until_from: first_turn
           agent_output_tokens: 4096
           max_rounds: 3
@@ -70,7 +70,7 @@ environment:
 workers:
   agents_per_worker: 3
   max_working_per_worker: 3
-  turn_timeout: 180s
+  turn_timeout: ${TURN_TIMEOUT:-180s}
 limits:
-  run_timeout_seconds: 600
+  run_timeout_seconds: ${CELL_TIMEOUT_SECONDS:-600}
   agent_max_turns: 8

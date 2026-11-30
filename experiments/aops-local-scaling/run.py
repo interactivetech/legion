@@ -28,8 +28,7 @@ PROBLEMS = [
 SMOKE_PROBLEM = 'smallmath-0064'  # level 1: plumbing smoke, not a difficulty calibration
 REVISION = '57dbf3f7e83aa8c5c980387a2216d7bb87e4e7cc'
 REPO = 'HuggingFaceSwarms/SmallMath'
-CELL_SECONDS = 600
-PROTOCOL = 3
+PROTOCOL = 4
 
 
 def receipt(path, data):
@@ -44,7 +43,7 @@ def cli(folder, env, *args, timeout=90):
                        env=env, stdout=log, stderr=log, check=True, timeout=timeout)
 
 
-def execute(folder, env, swarm, watch=False):
+def execute(folder, env, swarm, watch=False, cell_seconds=900):
     started = time.monotonic()
     bundle = None
     forced_stop = False
@@ -61,7 +60,7 @@ def execute(folder, env, swarm, watch=False):
                 stderr=watch_log,
             )
             print(f'Following all agents: {swarm}', flush=True)
-        while time.monotonic() - started < CELL_SECONDS:
+        while time.monotonic() - started < cell_seconds:
             bundles = list((folder / '.legion').glob('*/run.json'))
             if bundles:
                 bundle = bundles[0].parent
@@ -120,7 +119,8 @@ def execute(folder, env, swarm, watch=False):
             'reasons': reasons, 'duration_s': time.monotonic() - started}
 
 
-async def attempt(root, problem, workers, number, watch=False):
+async def attempt(root, problem, workers, number, watch=False, turn_timeout=360):
+    cell_seconds = 2 * turn_timeout + 180
     folder = root / f'{problem}-w{workers}-r{number}'
     folder.mkdir()
     os.chmod(folder, 0o700)
@@ -131,7 +131,8 @@ async def attempt(root, problem, workers, number, watch=False):
     board = Resource({}, state_dir=board_dir, agents=[], secrets=[])
     data = {'problem': problem, 'workers': workers, 'agents': workers + 1,
             'attempt': number, 'outcome': 'running', 'revision': REVISION, 'repo': REPO,
-            'protocol': PROTOCOL, 'cell_timeout_s': CELL_SECONDS}
+            'protocol': PROTOCOL, 'cell_timeout_s': cell_seconds,
+            'turn_timeout_s': turn_timeout, 'solve_window_s': turn_timeout}
     receipt(folder / 'attempt.json', data)
     try:
         await board.start()
@@ -141,7 +142,8 @@ async def attempt(root, problem, workers, number, watch=False):
         env = {k: v for k, v in os.environ.items() if not k.startswith('LEGION_')}
         env.update(BOARD_URL=board.url, MSGBOARD_OPERATOR_TOKEN=board.operator_token,
                    RUN_NAME=f'smallmath-{problem}-w{workers}-r{number}', TASK_ID=problem,
-                   WORKERS=str(workers))
+                   WORKERS=str(workers), TURN_TIMEOUT=f'{turn_timeout}s',
+                   SOLVE_WINDOW=f'{turn_timeout}s', CELL_TIMEOUT_SECONDS=str(cell_seconds))
         # Validate without resolving or downloading task data.
         previous = dict(os.environ)
         try:
@@ -150,7 +152,7 @@ async def attempt(root, problem, workers, number, watch=False):
         finally:
             os.environ.clear()
             os.environ.update(previous)
-        data.update(await asyncio.to_thread(execute, folder, env, env['RUN_NAME'], watch))
+        data.update(await asyncio.to_thread(execute, folder, env, env['RUN_NAME'], watch, cell_seconds))
     except Exception as exc:
         data.update(outcome='driver_error', reasons=[type(exc).__name__])
         raise
@@ -186,9 +188,14 @@ def check_dataset_access():
 
 
 async def main(args):
+    if args.turn_timeout <= 0 or args.minutes <= 0:
+        raise SystemExit('--turn-timeout and --minutes must be positive')
+    cell_seconds = 2 * args.turn_timeout + 180
     if args.plan:
         print(json.dumps({'revision': REVISION, 'problems': PROBLEMS,
-                          'worker_counts': [0, 1, 3], 'cells': 18}, indent=2))
+                          'worker_counts': [0, 1, 3], 'cells': 18,
+                          'turn_timeout_s': args.turn_timeout, 'solve_window_s': args.turn_timeout,
+                          'cell_timeout_s': cell_seconds, 'minutes': args.minutes}, indent=2))
         return
     for name in ('OPERATOR_API_KEY', 'WORKER_API_KEY', 'OPERATOR_CONTEXT_WINDOW'):
         if not os.environ.get(name):
@@ -206,6 +213,7 @@ async def main(args):
         for size in (1, 3):
             if not any(smoke_completed(json.loads(p.read_text()))
                        and json.loads(p.read_text()).get('protocol') == PROTOCOL
+                       and json.loads(p.read_text()).get('turn_timeout_s') == args.turn_timeout
                        for p in root.glob(f'{SMOKE_PROBLEM}-w{size}-r*/attempt.json')):
                 raise SystemExit('Complete --smoke --smoke-workers 1 and 3 before the matrix')
     cells = [(SMOKE_PROBLEM, args.smoke_workers)] if args.smoke else [
@@ -215,7 +223,8 @@ async def main(args):
     for problem, workers in cells:
         prior = sorted(root.glob(f'{problem}-w{workers}-r*/attempt.json'))
         records = [json.loads(p.read_text()) for p in prior]
-        if any(r.get('protocol') != PROTOCOL for r in records) and not args.smoke:
+        if any(r.get('protocol') != PROTOCOL or r.get('turn_timeout_s') != args.turn_timeout
+               for r in records):
             raise SystemExit('Timing protocol changed: use a fresh --root and repeat both smokes')
         if any(r['outcome'] == 'running' for r in records):
             raise SystemExit(f'Unfinished attempt for {problem}/w{workers}: inspect before resuming')
@@ -223,24 +232,26 @@ async def main(args):
             continue
         pending.append((problem, workers, len(records)))
     retries = []
-    initial_end = min(end, time.monotonic() + 90 * 60)
+    initial_end = min(end, time.monotonic() + args.minutes * 60 * 0.75)
     for problem, workers, number in pending:
-        if time.monotonic() + CELL_SECONDS > initial_end:
+        if time.monotonic() + cell_seconds > initial_end:
             break
         print(f'Running {problem}, workers={workers}, attempt={number}', flush=True)
-        data = await attempt(root, problem, workers, number, args.watch)
+        data = await attempt(root, problem, workers, number, args.watch, args.turn_timeout)
         if data['outcome'] != 'completed' and number == 0:
             retries.append((problem, workers, 1))
     for problem, workers, number in retries:
-        if time.monotonic() + CELL_SECONDS > end:
+        if time.monotonic() + cell_seconds > end:
             break
-        await attempt(root, problem, workers, number, args.watch)
+        await attempt(root, problem, workers, number, args.watch, args.turn_timeout)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('runs/smallmath-local-scaling'))
     parser.add_argument('--minutes', type=float, default=120)
+    parser.add_argument('--turn-timeout', type=int, default=360, metavar='SECONDS',
+                        help='Per-turn limit for both operator and workers; also the solve window')
     parser.add_argument('--plan', action='store_true')
     parser.add_argument('--watch', action='store_true',
                         help='Print the board URL/token and stream all agents for each attempt')

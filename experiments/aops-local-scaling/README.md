@@ -1,5 +1,8 @@
 # Local SmallMath scaling pilot
 
+Current timing is protocol 4, configured with `--turn-timeout`; numbered
+protocol sections below retain the history of earlier smoke fixes.
+
 Use the public SmallMath Harbor tasks at revision
 `57dbf3f7e83aa8c5c980387a2216d7bb87e4e7cc`. One fixed operator on port 8000
 works with 0, 1, or 3 workers on port 8001. Only the operator's exact-answer
@@ -71,8 +74,9 @@ The operator is always `agent-001`. Workers claim different approaches and
 report evidence. The baseline operator receives the same instructions and time.
 The driver strips inherited `LEGION_*` settings to avoid targeting another run.
 
-The loop runs for 150 seconds from each role's first turn, then the operator
-receives a final review prompt. Turns have a 180-second timeout. Each agent has
+The current driver defaults to a 360-second solving window from each role's
+first turn, then the operator receives a final review prompt. Turns have a
+360-second timeout; `--turn-timeout` configures both values. Each agent has
 a 4096-output-token loop threshold; this is checked between turns and can
 overshoot, and the final prompt has its own allowance. Reports can wake agents;
 workers are capped at two wakes and the operator at three. More workers receive
@@ -81,7 +85,8 @@ more total compute. This is not an equal-compute comparison or a hard token cap.
 The first pass has a 90-minute admission budget; remaining time permits one
 retry of each infrastructure failure. Completed wrong answers are never retried.
 Conditions rotate across problems. `--minutes` defaults to 120; no new attempt
-starts with less than ten minutes left. The driver allows up to ten minutes per cell:
+starts with less than a full watchdog window left. At the default six-minute turn limit,
+the driver allows up to fifteen minutes per cell:
 launch or cleanup can overrun, and cleanup is allowed to finish safely after
 the admission deadline. If the smoke cannot meet the schedule, revise and
 freeze the protocol before any measured runs. The CLI `--plan` is offline.
@@ -183,3 +188,36 @@ Python exception as a bug in Legion: retain it as part of that agent's trace.
 A smoke qualifies only when all agents leave nonempty answer artifacts and post
 to the board, in addition to finishing without interrupted turns. A wrong answer
 can qualify this plumbing check; missing submissions or no communication cannot.
+
+## Protocol 4: rerun with a longer turn allowance
+
+The driver now accepts `--turn-timeout SECONDS` (default 360). It applies the
+same per-turn allowance and solving window to both roles, including the operator-only
+baseline. The driver watchdog becomes `2 * SECONDS + 180`, allowing cold setup,
+the solving phase, and a final operator turn. At 360 seconds this is 900 seconds.
+The existing output-token threshold and eight-model-call cap remain unchanged.
+Standalone spec defaults retain protocol-3 timing so an already-running older
+driver does not silently change timing when it copies another cell's spec.
+The new driver always supplies its explicit timing environment variables.
+
+Start a fresh result root, and repeat both smokes with matching timeouts. Previous
+protocol receipts or a different turn limit cannot qualify or resume this run.
+Receipts record the turn limit, solving window, and watchdog. For example:
+
+```sh
+uv run python experiments/aops-local-scaling/run.py --smoke --turn-timeout 360 --watch --root runs/smallmath-6min
+uv run python experiments/aops-local-scaling/run.py --smoke --smoke-workers 3 --turn-timeout 360 --watch --root runs/smallmath-6min
+uv run python experiments/aops-local-scaling/run.py --turn-timeout 360 --minutes 180 --watch --root runs/smallmath-6min
+```
+
+`--minutes` defaults to 120. A 180-minute budget is an optional extension for
+this slower rerun; retain `--minutes 120` to keep the original two-hour budget,
+with a greater chance of missing cells. The first pass uses 75% of the requested
+admission budget; the remainder is for infrastructure retries. Every new attempt
+needs enough remaining time for the full watchdog. Cleanup may extend past the
+admission deadline. A longer timeout reduces timeout-related missing results;
+it neither guarantees all cells finish nor guarantees that larger teams score higher.
+
+Allow the old driver to finish before starting the new experiment if both use
+the same model servers; do not mix old and new timing protocols in one figure.
+No jobs are launched by the assistant; these are commands for the operator.
