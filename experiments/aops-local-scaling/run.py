@@ -92,10 +92,17 @@ def execute(folder, env, swarm, watch=False, cell_seconds=900):
         if watch_log is not None:
             watch_log.close()
         current = folder / '.legion/current'
-        if current.exists():
-            # Only address this attempt's controller, never the caller's current swarm.
-            stop_env = dict(env, LEGION_CURRENT=str(current))
-            cli(folder, stop_env, 'stop', swarm, '--delete', '--yes', timeout=240)
+        info = read_current(current)
+        if bundle is None and info is not None:
+            # Pin the exact controller: a stale current file must never fall back to :7860.
+            stop_env = dict(env, LEGION_URL=info['url'], LEGION_TOKEN=info['token'])
+            try:
+                cli(folder, stop_env, 'stop', swarm, '--delete', '--yes', timeout=240)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                # Normal completion may race the explicit stop. Accept only a saved bundle
+                # whose controller is no longer alive; otherwise preserve the failure.
+                if read_current(current) is not None or not list((folder / '.legion').glob('*/run.json')):
+                    raise
         deadline = time.monotonic() + 120
         while bundle is None and time.monotonic() < deadline:
             bundles = list((folder / '.legion').glob('*/run.json'))
@@ -226,6 +233,18 @@ async def main(args):
         if any(r.get('protocol') != PROTOCOL or r.get('turn_timeout_s') != args.turn_timeout
                for r in records):
             raise SystemExit('Timing protocol changed: use a fresh --root and repeat both smokes')
+        for path, record in zip(prior, records, strict=True):
+            if record.get('outcome') != 'driver_error' or record.get('reasons') != ['CalledProcessError']:
+                continue
+            bundles = list((path.parent / '.legion').glob('*/run.json'))
+            if len(bundles) != 1 or read_current(path.parent / '.legion/current') is not None:
+                continue
+            saved = results.load(bundles[0].parent)
+            if saved.outcome.completed and not interrupted_turns(saved.root):
+                record.update(outcome='completed', bundle=str(saved.root), reasons=[],
+                              recovered_from='driver_error: CalledProcessError after native completion')
+                receipt(path, record)
+                print(f'Recovered completed result: {path.parent.name}', flush=True)
         if any(r['outcome'] == 'running' for r in records):
             raise SystemExit(f'Unfinished attempt for {problem}/w{workers}: inspect before resuming')
         if any(smoke_completed(r) if args.smoke else completed(r) for r in records) or len(records) >= 2:

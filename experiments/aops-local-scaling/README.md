@@ -221,3 +221,16 @@ it neither guarantees all cells finish nor guarantees that larger teams score hi
 Allow the old driver to finish before starting the new experiment if both use
 the same model servers; do not mix old and new timing protocols in one figure.
 No jobs are launched by the assistant; these are commands for the operator.
+
+## Normal completion racing shutdown
+
+The driver skips explicit stop after finding a final bundle. When a forced stop
+is needed, it pins the exact live controller URL/token rather than letting a
+stale `current` file fall back to localhost:7860. If completion races that stop,
+it accepts the saved bundle only after the controller has exited.
+
+On resume, an older `CalledProcessError` receipt can be recovered when its one
+native bundle is completed, contains no interrupted turns, and its controller
+is gone. Recovery preserves the previous failure in `recovered_from`; all other
+infrastructure failures keep the existing retry policy. Resume with the same
+root and timeout to retain successful work.
