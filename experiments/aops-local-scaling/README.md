@@ -98,3 +98,16 @@ Preserve logs and verify shutdown before marking an interrupted receipt as
 `driver_error`. Do not delete unrelated containers or controllers. A flat or
 negative trend is a valid pilot result. This configuration does not claim to
 reproduce the unavailable reference screenshot exactly.
+
+## Dataset access errors
+
+A successful HF login does not grant access to this private dataset. A hidden
+repository may return 404 for both `main` and the pinned revision. Open
+<https://huggingface.co/datasets/HuggingFaceSwarms/aops-math-bench> in your browser
+while signed in. If it is visible there, ensure `HF_TOKEN` belongs to that account
+and has repository read permission; an exported token overrides a saved login.
+If the page is also inaccessible, request access from the dataset owner or
+confirm the repository has not moved. Do not change the pinned revision to
+`main` to bypass an access failure. The driver reports authentication, hidden
+repository, and missing revision failures separately and starts no services
+when this check fails.

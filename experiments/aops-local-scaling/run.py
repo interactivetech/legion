@@ -11,6 +11,7 @@ from pathlib import Path
 
 import httpx
 from huggingface_hub import HfApi
+from huggingface_hub.errors import HfHubHTTPError, RepositoryNotFoundError, RevisionNotFoundError
 
 from legion import results
 from legion.current import read_current
@@ -119,6 +120,30 @@ async def attempt(root, problem, workers, number):
     return data
 
 
+def check_dataset_access():
+    """Distinguish missing credentials, hidden repositories, and missing revisions."""
+    api = HfApi()
+    try:
+        api.whoami()
+    except HfHubHTTPError:
+        raise SystemExit('HF authentication failed. Set a valid HF_TOKEN or run hf auth login. '
+                         'Never paste the token into logs or chat.') from None
+    try:
+        api.dataset_info(REPO, revision=REVISION)
+    except RevisionNotFoundError:
+        raise SystemExit(f'Dataset is accessible, but revision {REVISION} is unavailable. '
+                         'Do not substitute main: verify the pinned experiment revision.') from None
+    except RepositoryNotFoundError:
+        raise SystemExit(f'HF authentication succeeded, but {REPO} is not accessible. '
+                         'This private dataset may be hidden from your account/token, '
+                         'or may have moved. Open https://huggingface.co/datasets/' + REPO +
+                         ' while signed in. Request dataset access or grant your fine-grained '
+                         'token read access. Changing the revision will not fix repo access.') from None
+    except HfHubHTTPError as exc:
+        raise SystemExit(f'Dataset access check failed (HTTP {exc.response.status_code}). '
+                         'Check dataset permissions and HF service availability.') from None
+
+
 async def main(args):
     if args.plan:
         print(json.dumps({'revision': REVISION, 'problems': PROBLEMS,
@@ -130,7 +155,7 @@ async def main(args):
     if int(os.environ['OPERATOR_CONTEXT_WINDOW']) <= 0:
         raise SystemExit('OPERATOR_CONTEXT_WINDOW must be positive')
     # Fail before starting any services if private task access is missing.
-    await asyncio.to_thread(HfApi().dataset_info, REPO, revision=REVISION)
+    await asyncio.to_thread(check_dataset_access)
     await asyncio.to_thread(subprocess.run, ['docker', 'compose', 'version'], check=True)
     root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=True)
