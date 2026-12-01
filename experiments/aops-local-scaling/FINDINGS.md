@@ -1,7 +1,9 @@
 # SmallMath agent-scaling pilot: findings and next experiments
 
-**Report date:** 2026-12-01  
-**Primary results:** `runs/smallmath-6min/` (local artifacts, not committed)  
+**Report date:** 2026-12-01
+
+**Primary results:** `runs/smallmath-6min/` (local artifacts, not committed)
+
 **Verdict:** No accuracy scaling benefit was demonstrated. Collaboration produced useful
 cross-checks, but the solo operator already answered every selected problem correctly.
 Larger teams also had substantially more turn timeouts.
