@@ -1,4 +1,5 @@
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -118,12 +119,26 @@ def test_only_expected_turn_budget_abort_is_normal(tmp_path, completed, expected
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 @pytest.mark.parametrize("existing", [False, True])
-def test_timeout_setup_preserves_existing_pi_settings(tmp_path, existing):
+@pytest.mark.parametrize("nvm_only", [False, True])
+def test_timeout_setup_preserves_existing_pi_settings(tmp_path, existing, nvm_only):
     path = tmp_path / "settings.json"
     original = {"theme": "dark", "retry": {"enabled": False, "provider": {"maxRetries": 1}}}
     if existing:
         path.write_text(json.dumps(original))
-    subprocess.run(shlex.split(timeout_setup(1200, tmp_path)), check=True, timeout=10)
+    env = dict(os.environ)
+    if nvm_only:
+        # Fake only the external NVM installation; run a real shell and real Node.
+        shell_bin = tmp_path / "shell-bin"
+        shell_bin.mkdir()
+        (shell_bin / "bash").symlink_to(shutil.which("bash"))
+        nvm_dir = tmp_path / "nvm"
+        node_bin = nvm_dir / "bin"
+        node_bin.mkdir(parents=True)
+        (node_bin / "node").symlink_to(shutil.which("node"))
+        (nvm_dir / "nvm.sh").write_text(f"export PATH={shlex.quote(str(node_bin))}:$PATH\n")
+        env.update(PATH=str(shell_bin), NVM_DIR=str(nvm_dir))
+        assert shutil.which("node", path=env["PATH"]) is None
+    subprocess.run(shlex.split(timeout_setup(1200, tmp_path)), env=env, check=True, timeout=10)
     settings = json.loads(path.read_text())
     assert settings["httpIdleTimeoutMs"] == 1200000
     assert settings["retry"]["provider"]["timeoutMs"] == 1200000

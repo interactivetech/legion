@@ -37,7 +37,14 @@ def timeout_setup(seconds, directory=PI_CONFIG_DIR):
         f'settings.retry.provider.timeoutMs = {seconds * 1000}; '
         'fs.writeFileSync(path, JSON.stringify(settings), {mode: 0o600});'
     )
-    return f"node -e {shlex.quote(script)}"
+    # Harbor installs Node through NVM and sources it in Pi's launcher. AGENT_START
+    # hooks run in a separate shell, before that launcher has initialized PATH.
+    command = (
+        'if [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then '
+        '. "${NVM_DIR:-$HOME/.nvm}/nvm.sh" || exit; fi; '
+        f"exec node -e {shlex.quote(script)}"
+    )
+    return f"bash -c {shlex.quote(command)}"
 
 
 def attach_pi_setup(trial, inference):

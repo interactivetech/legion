@@ -222,3 +222,13 @@ If preparation fails, correct the error and rerun `--prepare` with the same
 protocol flags and root. Chain smoke with `&&` so it starts only after successful
 preparation. Both commands must spell the root identically (`minimal`, including
 the final `l`).
+
+### Timeout setup cannot find Node
+
+Harbor installs Node through NVM. The timeout setup hook runs in a separate
+shell before Pi's launcher, so it must load NVM itself. Legion now does so using
+`NVM_DIR` when set, otherwise `$HOME/.nvm`; a system Node also works when there
+is no NVM installation. A setup error `node: command not found` happens before
+model inference or search and cannot qualify a smoke run. Stop the failed driver
+and let its cleanup finish before rerunning the smoke with the same root.
+Preparation does not need repeating when `prepared.json` is present.
