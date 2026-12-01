@@ -67,7 +67,10 @@ uv run python experiments/s3-maze/run_local.py --minutes 180 --watch --root runs
 
 The final command is the single-command kickoff/watch interface. It requires
 both smoke checks first. `--watch` prints the cooperative board URL and operator
-token, streams all agents, and switches conditions automatically. Treat printed
+token, follows lifecycle events, and switches conditions automatically.
+Use `--stream` to imply `--watch` and follow partial text, reasoning, and tool
+activity from every agent. Ctrl-C in the driver still shuts down the experiment;
+Ctrl-C in a separately attached `legion status SWARM --stream` only detaches. Treat printed
 tokens and terminal recordings as private. Independent runs explicitly say the
 board is disabled. A browser on a different machine needs an SSH port forward to
 the printed localhost port. The board closes at the end of each run; its export
@@ -163,7 +166,7 @@ For manual cleanup use `env -u LEGION_URL LEGION_CURRENT=... uv run legion stop
 
 Use `--diagnostic` with a **fresh root** to try a 32768-token response limit.
 This counts reasoning plus answer tokens, with the context left at 262144.
-The worker defaults to `minimal`, Pi’s lowest enabled reasoning level.
+The diagnostic defaults to endpoint-supported `low` reasoning.
 The diagnostic allows 900 seconds for initialization, 1800 seconds for search,
 1860 seconds for the search turn, and 1980 seconds for the worker safety timeout.
 The Trial run limit is 4200 seconds. The protocol records these settings and
@@ -174,15 +177,17 @@ Run manually, sequentially (keep `WORKER_API_KEY` set):
 
 ```sh
 uv run python experiments/s3-maze/run_local.py --diagnostic --plan
-uv run python experiments/s3-maze/run_local.py --diagnostic --prepare --root runs/s3-maze-32k
-uv run python experiments/s3-maze/run_local.py --diagnostic --smoke --agents 4 --watch --root runs/s3-maze-32k
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --prepare --root runs/s3-maze-32k-live
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --smoke --agents 4 --stream --root runs/s3-maze-32k-live
 ```
 
 Preparation uses the existing Docker build cache. The smoke can take roughly
 45–55 minutes including initialization and finalization. There is no automatic
 infrastructure retry in diagnostic mode; inspect the receipt before rerunning.
-`--watch` follows lifecycle events and prints the board token. It does not yet
-stream partial model text; that feature remains in `STREAMING_PLAN.md`.
+`--stream` follows live output and prints the board token. Initialization/search
+phase, effective settings, remaining time, and terminal errors appear alongside
+agent output. `--watch` retains its lifecycle-event display. See
+[the implementation notes](STREAMING_PLAN.md) and [live output](../../docs/streaming.md).
 
 This also sets Pi’s HTTP idle and SDK request timeouts to 1200 seconds
 (Pi 1.5 defaults its HTTP idle timeout to 300 seconds). It does not change
@@ -192,13 +197,14 @@ a larger output ceiling alone cannot fix it. Watch for actual maze moves and
 board posts before spending time on another matrix. An all-reasoning response
 can still consume the larger limit without taking a useful action.
 
+Future diagnostic runs default to the endpoint-supported `low` effort.
 Set `--reasoning-effort` to `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or
 `max` to override the level. Changing it requires a fresh root; pass the same
 flag for preparation and smoke so the frozen protocol matches. For example:
 
 ```sh
-uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --prepare --root runs/s3-maze-32k-low
-uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --smoke --agents 4 --watch --root runs/s3-maze-32k-low
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --prepare --root runs/s3-maze-32k-low-live
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --smoke --agents 4 --stream --root runs/s3-maze-32k-low-live
 ```
 
 This is a request to the server, not an enforced token allocation. Pi sends the
@@ -220,8 +226,7 @@ not alter dataset files, grading rules, or measured task services.
 
 If preparation fails, correct the error and rerun `--prepare` with the same
 protocol flags and root. Chain smoke with `&&` so it starts only after successful
-preparation. Both commands must spell the root identically (`minimal`, including
-the final `l`).
+preparation. Both commands must spell the root identically.
 
 ### Timeout setup cannot find Node
 
@@ -232,3 +237,14 @@ is no NVM installation. A setup error `node: command not found` happens before
 model inference or search and cannot qualify a smoke run. Stop the failed driver
 and let its cleanup finish before rerunning the smoke with the same root.
 Preparation does not need repeating when `prepared.json` is present.
+
+### Failure and shutdown evidence
+
+New attempts retain every assistant error in `evidence.json` with its message
+creation timestamp, observed turn termination time (when available), event receipt
+timestamp, and classification. `phase.json`
+records the search deadline, failure time, stop request time/reason, and shutdown
+completion or error; the receipt embeds that lifecycle evidence. Bare
+`terminated`/abort messages remain ambiguous unless an observed interrupted
+turn termination follows a recorded stop request. Provider errors and maze outcomes are reported
+separately. Existing receipts and interrupted attempts are preserved.

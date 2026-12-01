@@ -35,7 +35,7 @@ PROTOCOL = {'version': 1, 'repo': REPO, 'revision': REV, 'trees': TREES,
             'readiness_seconds': 180, 'search_turn_seconds': 420, 'model_calls_per_turn': 150}
 DIAGNOSTIC = {**PROTOCOL, 'version': 2, 'diagnostic': True,
               'max_output_tokens': 32768, 'request_timeout_seconds': 1200,
-              'reasoning_effort': 'minimal', 'search_seconds': 1800,
+              'reasoning_effort': 'low', 'search_seconds': 1800,
               'readiness_seconds': 900, 'search_turn_seconds': 1860,
               'worker_turn_seconds': 1980, 'run_timeout_seconds': 4200}
 SEARCH = ('Start searching now. Explore until the exit or your move budget is exhausted. '
@@ -85,13 +85,16 @@ def call_status(client, swarm):
     return client.swarm(swarm)['status']
 
 
-def search(folder, env, swarm, agents, watch, stop, protocol):
+def search(folder, env, swarm, agents, watch, stop, protocol, stream=False):
     watcher = None
     log = None
     client = None
     phase = 'setup'
     deadline_hit = False
     search_started = None
+    lifecycle = {'phase': 'initialization', 'settings': protocol, 'initialization_started_at': time.time()}
+    save(folder / 'phase.json', lifecycle)
+    print(f"Initialization: {swarm}; settings={json.dumps(protocol)}", flush=True)
     try:
         command(folder, env, 'launch', str(folder / 'spec.yaml'), '--strict')
         info = read_current(folder / '.legion/current')
@@ -102,10 +105,15 @@ def search(folder, env, swarm, agents, watch, stop, protocol):
         if watch:
             log = (folder / 'watch.log').open('ab')
             watcher = subprocess.Popen(
-                [sys.executable, '-m', 'legion.cli', 'status', swarm, '--events', '--follow'],
+                [sys.executable, '-m', 'legion.cli', 'status', swarm,
+                 *(['--stream'] if stream else ['--events', '--follow'])],
                 cwd=folder, env=dict(connection, PYTHONUNBUFFERED='1'), stderr=log)
         setup_end = time.monotonic() + protocol['readiness_seconds']
+        next_report = 0
         while time.monotonic() < setup_end:
+            if watch and time.monotonic() >= next_report:
+                print(f'Initialization: {setup_end - time.monotonic():.0f}s remaining', flush=True)
+                next_report = time.monotonic() + 15
             if stop.is_set():
                 raise RuntimeError('Operator interrupted setup')
             rows = client.agents(swarm)
@@ -118,10 +126,15 @@ def search(folder, env, swarm, agents, watch, stop, protocol):
             raise RuntimeError('Readiness deadline exceeded')
         phase = 'search'
         search_started = time.time()
-        save(folder / 'phase.json', {'phase': phase, 'search_started_at': search_started})
+        lifecycle.update(phase=phase, search_started_at=search_started,
+                         search_deadline_at=search_started + protocol['search_seconds'])
+        save(folder / 'phase.json', lifecycle)
         client.prompt_type(swarm, 'agent', SEARCH, timeout=f"{protocol['search_turn_seconds']}s")
         end = time.monotonic() + protocol['search_seconds']
         while time.monotonic() < end:
+            if watch and time.monotonic() >= next_report:
+                print(f'Search: {end - time.monotonic():.0f}s remaining', flush=True)
+                next_report = time.monotonic() + 15
             if stop.is_set():
                 break
             bundles = list((folder / '.legion').glob('*/run.json'))
@@ -139,24 +152,43 @@ def search(folder, env, swarm, agents, watch, stop, protocol):
             time.sleep(1)
         else:
             deadline_hit = True
+    except BaseException as exc:
+        lifecycle.update(failure_at=time.time(), error=f'{type(exc).__name__}: {exc}')
+        print(f"Terminal error: {lifecycle['error']}", flush=True)
+        raise
     finally:
-        current = read_current(folder / '.legion/current')
-        if current and not list((folder / '.legion').glob('*/run.json')):
-            # End the local process without DELETE: deleting first destroys the rows
-            # localrun needs for its final bundle. A pinned LEGION_URL disables the
-            # CLI's local-run detection, so use the existing local lifecycle helper.
-            shutdown_env = dict(env, LEGION_CURRENT=str(folder / '.legion/current'))
-            shutdown_env.pop('LEGION_URL', None)
-            end_local(current, shutdown_env)
-        if watcher is not None and watcher.poll() is None:
-            watcher.terminate()
-            try:
-                watcher.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                watcher.kill()
-                watcher.wait()
-        if log:
-            log.close()
+        lifecycle.update(stop_requested_at=time.time(),
+                         stop_reason='operator_interrupt' if stop.is_set() else
+                         'failure' if lifecycle.get('error') else
+                         'search_deadline' if deadline_hit else 'search_finished')
+        save(folder / 'phase.json', lifecycle)
+        try:
+            current = read_current(folder / '.legion/current')
+            if current and not list((folder / '.legion').glob('*/run.json')):
+                # End the local process without DELETE: deleting first destroys the rows
+                # localrun needs for its final bundle. A pinned LEGION_URL disables the
+                # CLI's local-run detection, so use the existing local lifecycle helper.
+                shutdown_env = dict(env, LEGION_CURRENT=str(folder / '.legion/current'))
+                shutdown_env.pop('LEGION_URL', None)
+                try:
+                    end_local(current, shutdown_env)
+                    lifecycle['shutdown_completed_at'] = time.time()
+                except BaseException as exc:
+                    lifecycle.update(shutdown_error=f'{type(exc).__name__}: {exc}',
+                                     shutdown_failed_at=time.time())
+                    raise
+                finally:
+                    save(folder / 'phase.json', lifecycle)
+        finally:
+            if watcher is not None and watcher.poll() is None:
+                watcher.terminate()
+                try:
+                    watcher.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    watcher.kill()
+                    watcher.wait()
+            if log:
+                log.close()
     end = time.monotonic() + 120
     while time.monotonic() < end:
         bundles = list((folder / '.legion').glob('*/run.json'))
@@ -166,7 +198,7 @@ def search(folder, env, swarm, agents, watch, stop, protocol):
     raise RuntimeError(f'Missing bundle after {phase}')
 
 
-async def attempt(root, tree, mode, agents, number, watch, protocol):
+async def attempt(root, tree, mode, agents, number, watch, protocol, stream=False):
     folder = root / f'{tree}-{mode}-n{agents}-r{number}'
     folder.mkdir(mode=0o700)
     board = None
@@ -194,9 +226,10 @@ async def attempt(root, tree, mode, agents, number, watch, protocol):
         (folder / 'team.md').write_text(team)
         (folder / 'spec.yaml').write_text(yaml.safe_dump(spec, sort_keys=False, default_flow_style=False))
         Spec.load(folder / 'spec.yaml')
-        work = asyncio.create_task(asyncio.to_thread(search, folder, env, swarm, agents, watch, stop, protocol))
+        work = asyncio.create_task(asyncio.to_thread(search, folder, env, swarm, agents, watch, stop, protocol, stream))
         bundle, deadline, started = await asyncio.shield(work)
-        evidence = analyze(bundle, started, protocol['search_seconds'])
+        evidence = analyze(bundle, started, protocol['search_seconds'],
+                           json.loads((folder / 'phase.json').read_text()))
         save(folder / 'evidence.json', evidence)
         valid = all(a['evidence'] for a in evidence['agents'])
         outcome = 'win' if evidence['winners'] else (
@@ -205,18 +238,25 @@ async def attempt(root, tree, mode, agents, number, watch, protocol):
         if evidence['early_moves'] or (evidence['provider_errors'] and not evidence['winners']):
             outcome = 'infrastructure_failure'
         data.update(outcome=outcome, bundle=str(bundle), search_started_at=started,
-                    deadline_hit=deadline)
+                    deadline_hit=deadline, execution_reliability=evidence['execution_reliability'],
+                    maze_outcome='win' if evidence['winners'] else
+                    'deadline_loss' if deadline and valid else 'loss' if valid else 'unknown')
     except asyncio.CancelledError:
+        interrupted_at = time.time()
+        data.update(failure_at=interrupted_at, operator_interrupt_at=interrupted_at)
         stop.set()
         if work is not None:
             try:
                 await work
             except (OSError, RuntimeError, ValueError, ClientError, SpecError, subprocess.SubprocessError):
                 pass  # Search cleanup ran before the board is stopped below.
-        data.update(outcome='infrastructure_failure', error='Operator interrupted run')
+        data.update(outcome='infrastructure_failure', error='Operator interrupted run',
+                    shutdown_reason='operator_interrupt')
         raise
     except (OSError, RuntimeError, ValueError, ClientError, BoardError, SpecError, subprocess.SubprocessError) as exc:
-        data.update(outcome='infrastructure_failure', error=f'{type(exc).__name__}: {exc}')
+        data.update(outcome='infrastructure_failure', error=f'{type(exc).__name__}: {exc}',
+                    failure_at=time.time())
+        print(f"Terminal error: {data['error']}", flush=True)
     finally:
         try:
             if board:
@@ -229,6 +269,9 @@ async def attempt(root, tree, mode, agents, number, watch, protocol):
         except (OSError, RuntimeError, ValueError, BoardError) as exc:
             data.update(outcome='infrastructure_failure', error=f'Board export: {exc}')
         finally:
+            phase_file = folder / 'phase.json'
+            if phase_file.exists():
+                data['lifecycle'] = json.loads(phase_file.read_text())
             data['duration_s'] = time.time() - data['started_at']
             save(folder / 'attempt.json', data)
     if read_current(folder / '.legion/current'):
@@ -297,6 +340,7 @@ def qualified(root, agents):
 
 
 async def main(args):
+    args.watch = args.watch or args.stream
     if args.minutes <= 0:
         raise SystemExit('--minutes must be positive')
     protocol = dict(DIAGNOSTIC if args.diagnostic else PROTOCOL)
@@ -358,13 +402,13 @@ async def main(args):
         for cell in pending:
             if time.monotonic() + allowance > started + args.minutes * 60 - 1800:
                 break
-            row = await attempt(root, *cell, args.watch, protocol)
+            row = await attempt(root, *cell, args.watch, protocol, args.stream)
             if row['outcome'] == 'infrastructure_failure' and cell[-1] == 0 and not args.diagnostic:
                 retries.append((*cell[:-1], 1))
         for cell in retries:
             if time.monotonic() + allowance > started + args.minutes * 60:
                 break
-            await attempt(root, *cell, args.watch, protocol)
+            await attempt(root, *cell, args.watch, protocol, args.stream)
         if args.smoke and not qualified(root, args.agents):
             raise SystemExit('Smoke did not qualify; inspect receipts and logs')
 
@@ -379,9 +423,10 @@ if __name__ == '__main__':
     parser.add_argument('--agents', type=int, choices=(1, 4), default=1)
     parser.add_argument('--minutes', type=float, default=180)
     parser.add_argument('--watch', action='store_true')
+    parser.add_argument('--stream', action='store_true', help='Watch live output from every agent')
     parser.add_argument('--reasoning-effort',
                         choices=('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'),
-                        help='Pi thinking level; diagnostic defaults to minimal; use a fresh root when changing it')
+                        help='Pi thinking level; diagnostic defaults to low; use a fresh root when changing it')
     parser.add_argument('--diagnostic', action='store_true',
                         help='Separate smoke protocol: 32768 output tokens, 30-minute search; no automatic retry')
     asyncio.run(main(parser.parse_args()))

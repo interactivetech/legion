@@ -1,7 +1,7 @@
 # Live agent output plan and latest maze smoke findings
 
-Updated 2026-12-01. This is an investigation and implementation plan; streaming and
-the diagnostic changes below have not been implemented. Experiment launches remain
+Updated 2026-12-01. The live-output implementation is now present; the historical
+findings below remain evidence from earlier runs. Experiment launches remain
 manual: do not launch jobs on the user's behalf.
 
 ## What happened in the latest smoke
@@ -77,7 +77,8 @@ and output root so the resulting runs remain comparable.
 - Initially support Pi on Docker and Podman. Explicitly report unsupported harnesses
   and environments, including Codex, Claude Code, E2B and HF sandbox.
 
-These flags are planned interfaces, not commands available in the current checkout.
+These flags are available in this checkout. Existing workers/Trials must already
+run the instrumented code; attaching a viewer does not restart agents.
 
 ## Implementation approach
 
@@ -106,7 +107,7 @@ by attaching a new viewer. Explain that limitation without restarting them.
 Keep live deltas separate from durable event batches, checkpointed sessions, and
 token accounting. Exclude the live spool from checkpointing and bucket sync.
 
-Proposed authenticated routes:
+Implemented authenticated routes (operator tokens only; scoped agent tokens are refused):
 
 - `POST /swarms/{swarm}/live/subscriptions`
 - `GET /swarms/{swarm}/live/subscriptions/{id}` for cursor-based long polling
@@ -187,8 +188,8 @@ combined output tokens, 30-minute search, 31-minute search turn, 33-minute worke
 safety timeout, and 15-minute readiness barrier. See README.md for manual commands.
 The new `inference.max_output_tokens` field sets Pi's model `maxTokens`; Pi 1.5.0
 uses that as its default response ceiling, reduced to fit estimated context.
-This does not implement streaming or repair the unexplained 300-second
-`terminated` responses. Live output work remains as planned above.
+This diagnostic change preceded live streaming. It does not establish the cause
+of every historical 300-second `terminated` response.
 
 Inspecting Pi 1.5.0 revealed a 300000 ms default HTTP idle timeout, matching
 observed abort timing. The diagnostic now also sets
@@ -196,7 +197,70 @@ observed abort timing. The diagnostic now also sets
 idle and provider SDK request timeouts. This is a plausible client-side cause,
 not proof that all observed aborts originated there.
 
-The diagnostic defaults to `reasoning_effort: minimal`, Pi's lowest enabled
-level. `--reasoning-effort` makes it configurable and freezes the selection in
+The first diagnostic used `reasoning_effort: minimal`. Future diagnostic runs
+default to endpoint-supported `low`; old protocol files and receipts remain unchanged. `--reasoning-effort` makes it configurable and freezes the selection in
 `protocol.json`; changes require a new result root. Server support is still
 required for the requested level to change Qwen's actual reasoning behavior.
+
+## Implemented delivery and manual validation
+
+LegionPi inserts a Legion-owned Node relay immediately before Harbor 0.25's
+`message_update` filter. Both the relay and remote reader initialize NVM. The relay
+passes the original lines onward, normalizes text/thinking deltas, cumulative
+snapshots and tool updates, and keeps at most 4 MiB/2048 immutable record files.
+Mounted reads and remote cursor reads return at most about 128 KiB per read. The
+spool is outside sessions/workdirs, removed after calls, and never bucket-synced.
+Adapter rings retain at most 4 MiB for 60 seconds per agent.
+
+Workers publish about every 250 ms with viewers and refresh leases every 2 s.
+Controller rings retain at most 8 MiB for 60 s per swarm; viewer leases last 30 s,
+long polls at most 15 s. Multiple viewers have independent cursors. Epoch changes
+and source replacement are explicit; overflow emits gaps. Reader/transport
+failures have their own notices and cannot change usage or completed messages.
+
+`legion status SWARM --stream --agent NAME --json --no-reasoning` supports
+filtered structured viewing. A standalone Ctrl-C releases that viewer's lease.
+`run_local.py --stream` implies watch and retains driver shutdown semantics.
+New lifecycle evidence records failure and stop timestamps without rewriting
+historical receipts. Browser dashboards and other harnesses remain outside scope.
+
+No experiment, model probe or image build was launched during implementation.
+The remaining manual smoke sequence uses a fresh protocol root:
+
+```sh
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --prepare --root runs/s3-maze-live
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --smoke --agents 1 --stream --root runs/s3-maze-live
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --smoke --agents 4 --stream --root runs/s3-maze-live
+```
+
+Attach/detach a second viewer during search to check real model increments.
+Diagnostic limits remain 32768 output tokens, a 1200 s request/idle timeout, and
+a 30-minute search window. Diagnostic smokes do not qualify a six-minute matrix.
+
+## Implementation validation (2026-12-01)
+
+- `uv run ruff check --exclude runs` and `git diff --check`: pass. Plain Ruff
+  also scans existing untracked downloaded datasets under `runs/`; those files
+  have unrelated lint errors and were left untouched.
+- Focused controller, worker throttle, adapter, Pi setup and streaming checks:
+  **129 passed**. The final standalone CLI viewer extension was then checked
+  with `uv run pytest tests/test_streaming.py -q`: **10 passed**, including four
+  active agents, a second CLI viewer, reasoning filtering, and Ctrl-C detach.
+- `uv run pytest -n auto -q`: **1353 passed, 8 skipped, 6 failed, 18 errors**.
+  The six failures reproduced in a detached worktree at the pre-implementation
+  commit `46f365a`:
+  `test_other_repositories_go_through_harbor`, `test_apply_sends_its_git_source`,
+  `test_update_ref_applies_the_committed_folder`,
+  `test_bootstrap_installs_legion_with_the_shipped_pins`, and both parameterizations
+  of `test_harbor_worker_runs_on_the_node_with_the_jobs_own_podman`.
+- Git on this machine is **2.25.1**. Git-backed setup and source tests call
+  `git init -b main`, which exits 129 with `unknown switch b`; this also blocks
+  18 fixtures in `test_hf_repo.py`, `test_world.py`, and `test_workspace_v2.py`.
+  Bootstrap/Slurm tests additionally fail their credential-helper password
+  assertions. These are existing environment failures; no Git, credential,
+  dataset or test-gating changes were made to bypass them.
+
+The approved plan requires passing checks before pushing. Implementation is
+committed locally, preserving the three earlier local commits; **push is blocked**
+until these baseline checks pass. No experiment, endpoint probe or image build
+was launched.
