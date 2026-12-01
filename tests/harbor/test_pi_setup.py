@@ -1,10 +1,19 @@
+import json
+import shlex
+import shutil
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from harbor.trial.hooks import TrialEvent
 
-from legion.harbor.harnesses.pi import HF_CHAT_EXTENSION, PI_CONFIG_DIR, attach_pi_setup
+from legion.harbor.harnesses.pi import (
+    HF_CHAT_EXTENSION,
+    PI_CONFIG_DIR,
+    attach_pi_setup,
+    timeout_setup,
+)
 from legion.models import Inference
 
 
@@ -60,8 +69,6 @@ def test_other_connections_need_no_extension(overrides):
 
 @pytest.mark.parametrize("recovered", [False, True])
 def test_terminal_pi_error_ignores_noise_and_recovered_errors(tmp_path, recovered):
-    import json
-
     from legion.harbor.harnesses.pi import terminal_pi_error
 
     path = tmp_path / "pi.txt"
@@ -90,8 +97,6 @@ def test_terminal_pi_error_ignores_noise_and_recovered_errors(tmp_path, recovere
     "completed,expected", [(1, "This operation was aborted"), (2, None)]
 )
 def test_only_expected_turn_budget_abort_is_normal(tmp_path, completed, expected):
-    import json
-
     from legion.harbor.harnesses.pi import terminal_pi_error
 
     path = tmp_path / "pi.txt"
@@ -109,3 +114,20 @@ def test_only_expected_turn_budget_abort_is_normal(tmp_path, completed, expected
     path.write_text("\n".join(map(json.dumps, events)))
     assert terminal_pi_error(path, max_turns=2) == expected
     assert terminal_pi_error(path) == "This operation was aborted"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+@pytest.mark.parametrize("existing", [False, True])
+def test_timeout_setup_preserves_existing_pi_settings(tmp_path, existing):
+    path = tmp_path / "settings.json"
+    original = {"theme": "dark", "retry": {"enabled": False, "provider": {"maxRetries": 1}}}
+    if existing:
+        path.write_text(json.dumps(original))
+    subprocess.run(shlex.split(timeout_setup(1200, tmp_path)), check=True, timeout=10)
+    settings = json.loads(path.read_text())
+    assert settings["httpIdleTimeoutMs"] == 1200000
+    assert settings["retry"]["provider"]["timeoutMs"] == 1200000
+    if existing:
+        assert settings["theme"] == "dark"
+        assert settings["retry"]["enabled"] is False
+        assert settings["retry"]["provider"]["maxRetries"] == 1

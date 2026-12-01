@@ -178,3 +178,25 @@ harnesses, and automatic benchmark tuning remain outside this implementation.
   `runs/s3-maze-local/maze-t32-solo-n1-r1` (210 moves, no exit).
 - Relevant code: `src/legion/harbor/agent.py`,
   `experiments/s3-maze/run_local.py`, and `experiments/s3-maze/maze_analysis.py`.
+
+
+## December 1 update: output-budget diagnostic
+
+The runner now supports `--diagnostic` for a separate smoke protocol: 32768
+combined output tokens, 30-minute search, 31-minute search turn, 33-minute worker
+safety timeout, and 15-minute readiness barrier. See README.md for manual commands.
+The new `inference.max_output_tokens` field sets Pi's model `maxTokens`; Pi 1.5.0
+uses that as its default response ceiling, reduced to fit estimated context.
+This does not implement streaming or repair the unexplained 300-second
+`terminated` responses. Live output work remains as planned above.
+
+Inspecting Pi 1.5.0 revealed a 300000 ms default HTTP idle timeout, matching
+observed abort timing. The diagnostic now also sets
+`inference.request_timeout_seconds: 1200`, merged into Pi settings for both HTTP
+idle and provider SDK request timeouts. This is a plausible client-side cause,
+not proof that all observed aborts originated there.
+
+The diagnostic defaults to `reasoning_effort: minimal`, Pi's lowest enabled
+level. `--reasoning-effort` makes it configurable and freezes the selection in
+`protocol.json`; changes require a new result root. Server support is still
+required for the requested level to change Qwen's actual reasoning behavior.

@@ -33,6 +33,11 @@ PROTOCOL = {'version': 1, 'repo': REPO, 'revision': REV, 'trees': TREES,
             'conditions': CONDITIONS, 'search_seconds': 360, 'moves_per_agent': 210,
             'model': 'qwen3.8-27b', 'endpoint': 'http://100.36.106.121:8001/v1',
             'readiness_seconds': 180, 'search_turn_seconds': 420, 'model_calls_per_turn': 150}
+DIAGNOSTIC = {**PROTOCOL, 'version': 2, 'diagnostic': True,
+              'max_output_tokens': 32768, 'request_timeout_seconds': 1200,
+              'reasoning_effort': 'minimal', 'search_seconds': 1800,
+              'readiness_seconds': 900, 'search_turn_seconds': 1860,
+              'worker_turn_seconds': 1980, 'run_timeout_seconds': 4200}
 SEARCH = ('Start searching now. Explore until the exit or your move budget is exhausted. '
           'Use scripts if helpful. Do not wait for more prompts. End your turn when done.')
 
@@ -49,10 +54,18 @@ def command(folder, env, *args, timeout=120):
                        stdout=log, stderr=log, timeout=timeout, check=True)
 
 
-def configuration(tree, agents, cooperative, board_url='http://127.0.0.1:1'):
+def configuration(tree, agents, cooperative, board_url='http://127.0.0.1:1', protocol=None):
     env = {'TREE': tree, 'N': str(agents)}
     spec = Spec.load(HERE / 'local.yaml', env=env)
     data = spec.model_dump(mode='json')
+    if protocol and protocol.get('diagnostic'):
+        data['inference']['max_output_tokens'] = protocol['max_output_tokens']
+        data['inference']['request_timeout_seconds'] = protocol['request_timeout_seconds']
+        data['workers']['turn_timeout'] = f"{protocol['worker_turn_seconds']}s"
+        data['limits']['run_timeout_seconds'] = protocol['run_timeout_seconds']
+        data['loop']['while']['until'] = '60m'
+    if protocol and protocol.get('reasoning_effort') is not None:
+        data['inference']['reasoning_effort'] = protocol['reasoning_effort']
     text = (HERE / 'local-team.md').read_text()
     if cooperative:
         text += '\n' + (HERE / 'local-cooperation.md').read_text()
@@ -72,7 +85,7 @@ def call_status(client, swarm):
     return client.swarm(swarm)['status']
 
 
-def search(folder, env, swarm, agents, watch, stop):
+def search(folder, env, swarm, agents, watch, stop, protocol):
     watcher = None
     log = None
     client = None
@@ -91,7 +104,7 @@ def search(folder, env, swarm, agents, watch, stop):
             watcher = subprocess.Popen(
                 [sys.executable, '-m', 'legion.cli', 'status', swarm, '--events', '--follow'],
                 cwd=folder, env=dict(connection, PYTHONUNBUFFERED='1'), stderr=log)
-        setup_end = time.monotonic() + 180
+        setup_end = time.monotonic() + protocol['readiness_seconds']
         while time.monotonic() < setup_end:
             if stop.is_set():
                 raise RuntimeError('Operator interrupted setup')
@@ -106,8 +119,8 @@ def search(folder, env, swarm, agents, watch, stop):
         phase = 'search'
         search_started = time.time()
         save(folder / 'phase.json', {'phase': phase, 'search_started_at': search_started})
-        client.prompt_type(swarm, 'agent', SEARCH, timeout='420s')
-        end = time.monotonic() + 360
+        client.prompt_type(swarm, 'agent', SEARCH, timeout=f"{protocol['search_turn_seconds']}s")
+        end = time.monotonic() + protocol['search_seconds']
         while time.monotonic() < end:
             if stop.is_set():
                 break
@@ -153,14 +166,15 @@ def search(folder, env, swarm, agents, watch, stop):
     raise RuntimeError(f'Missing bundle after {phase}')
 
 
-async def attempt(root, tree, mode, agents, number, watch):
+async def attempt(root, tree, mode, agents, number, watch, protocol):
     folder = root / f'{tree}-{mode}-n{agents}-r{number}'
     folder.mkdir(mode=0o700)
     board = None
     work = None
     stop = threading.Event()
     data = {'tree': tree, 'mode': mode, 'agents': agents, 'attempt': number,
-            'outcome': 'running', 'started_at': time.time()}
+            'outcome': 'running', 'started_at': time.time(),
+            'search_seconds': protocol['search_seconds']}
     save(folder / 'attempt.json', data)
     try:
         env = {k: v for k, v in os.environ.items() if not k.startswith('LEGION_')}
@@ -174,15 +188,15 @@ async def attempt(root, tree, mode, agents, number, watch):
                 print(f'Board URL: {board.url}\nBoard token: {board.operator_token}', flush=True)
         elif watch:
             print('Independent search: board disabled', flush=True)
-        spec, team = configuration(tree, agents, mode == 'cooperative', board.url if board else '')
+        spec, team = configuration(tree, agents, mode == 'cooperative', board.url if board else '', protocol)
         swarm = f'maze-{tree}-{mode}-n{agents}-r{number}'
         spec['name'] = swarm
         (folder / 'team.md').write_text(team)
         (folder / 'spec.yaml').write_text(yaml.safe_dump(spec, sort_keys=False, default_flow_style=False))
         Spec.load(folder / 'spec.yaml')
-        work = asyncio.create_task(asyncio.to_thread(search, folder, env, swarm, agents, watch, stop))
+        work = asyncio.create_task(asyncio.to_thread(search, folder, env, swarm, agents, watch, stop, protocol))
         bundle, deadline, started = await asyncio.shield(work)
-        evidence = analyze(bundle, started)
+        evidence = analyze(bundle, started, protocol['search_seconds'])
         save(folder / 'evidence.json', evidence)
         valid = all(a['evidence'] for a in evidence['agents'])
         outcome = 'win' if evidence['winners'] else (
@@ -190,7 +204,8 @@ async def attempt(root, tree, mode, agents, number, watch):
             'loss' if valid and evidence['native_outcome'] == 'completed' else 'infrastructure_failure')
         if evidence['early_moves'] or (evidence['provider_errors'] and not evidence['winners']):
             outcome = 'infrastructure_failure'
-        data.update(outcome=outcome, bundle=str(bundle), search_started_at=started)
+        data.update(outcome=outcome, bundle=str(bundle), search_started_at=started,
+                    deadline_hit=deadline)
     except asyncio.CancelledError:
         stop.set()
         if work is not None:
@@ -284,9 +299,18 @@ def qualified(root, agents):
 async def main(args):
     if args.minutes <= 0:
         raise SystemExit('--minutes must be positive')
+    protocol = dict(DIAGNOSTIC if args.diagnostic else PROTOCOL)
+    if args.reasoning_effort is not None:
+        protocol['reasoning_effort'] = args.reasoning_effort
+    if args.diagnostic and not (args.smoke or args.plan or args.prepare):
+        raise SystemExit("--diagnostic is limited to --smoke, --plan, or --prepare")
     if args.plan:
-        print(json.dumps(PROTOCOL, indent=2))
+        print(json.dumps(protocol, indent=2))
         return
+    if args.diagnostic:
+        print('Diagnostic: 32768 output tokens; 1200s request/idle timeout; '
+              f"900s readiness; 1800s search; reasoning={protocol['reasoning_effort']}; "
+              'no automatic retry', flush=True)
     root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (root / '.driver.lock').open('w') as lock:
@@ -295,10 +319,10 @@ async def main(args):
         except BlockingIOError:
             raise SystemExit('Another driver is using this root') from None
         path = root / 'protocol.json'
-        canonical = json.loads(json.dumps(PROTOCOL))
+        canonical = json.loads(json.dumps(protocol))
         if path.exists() and json.loads(path.read_text()) != canonical:
             raise SystemExit('Incompatible protocol; use a fresh root')
-        save(path, PROTOCOL)
+        save(path, protocol)
         if args.prepare:
             try:
                 await asyncio.to_thread(prepare, root)
@@ -327,18 +351,20 @@ async def main(args):
             if any(finished(r) for r in rows) or len(rows) >= 2:
                 continue
             pending.append((tree, mode, n, len(rows)))
+        allowance = (protocol['readiness_seconds'] + protocol['search_seconds'] + 180
+                     if args.diagnostic else 600)
         started = time.monotonic()
         retries = []
         for cell in pending:
-            if time.monotonic() + 600 > started + args.minutes * 60 - 1800:
+            if time.monotonic() + allowance > started + args.minutes * 60 - 1800:
                 break
-            row = await attempt(root, *cell, args.watch)
-            if row['outcome'] == 'infrastructure_failure' and cell[-1] == 0:
+            row = await attempt(root, *cell, args.watch, protocol)
+            if row['outcome'] == 'infrastructure_failure' and cell[-1] == 0 and not args.diagnostic:
                 retries.append((*cell[:-1], 1))
         for cell in retries:
-            if time.monotonic() + 600 > started + args.minutes * 60:
+            if time.monotonic() + allowance > started + args.minutes * 60:
                 break
-            await attempt(root, *cell, args.watch)
+            await attempt(root, *cell, args.watch, protocol)
         if args.smoke and not qualified(root, args.agents):
             raise SystemExit('Smoke did not qualify; inspect receipts and logs')
 
@@ -353,4 +379,9 @@ if __name__ == '__main__':
     parser.add_argument('--agents', type=int, choices=(1, 4), default=1)
     parser.add_argument('--minutes', type=float, default=180)
     parser.add_argument('--watch', action='store_true')
+    parser.add_argument('--reasoning-effort',
+                        choices=('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'),
+                        help='Pi thinking level; diagnostic defaults to minimal; use a fresh root when changing it')
+    parser.add_argument('--diagnostic', action='store_true',
+                        help='Separate smoke protocol: 32768 output tokens, 30-minute search; no automatic retry')
     asyncio.run(main(parser.parse_args()))

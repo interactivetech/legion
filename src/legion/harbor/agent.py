@@ -93,6 +93,7 @@ class Channel:
     # reaches it, the context window it serves, and request headers (the router's bill-to)
     base_url: str | None = None
     context_window: int | None = None
+    max_output_tokens: int | None = None
     headers: dict[str, str] = field(default_factory=dict)
     metered: bool = False  # the gateway counts each call (resources.gateway): no turn usage
 
@@ -461,9 +462,11 @@ class LegionPi(TurnServer, Pi):
             if ch.metered:  # the jobs proxy drops `Authorization`: the gateway token goes here too
                 provider["headers"] = {**provider.get("headers", {}),
                                        TOKEN_HEADER: provider["apiKey"]}
-            if ch.context_window:
-                for model in provider["models"]:
+            for model in provider["models"]:
+                if ch.context_window:
                     model["contextWindow"] = ch.context_window
+                if ch.max_output_tokens is not None:
+                    model["maxTokens"] = ch.max_output_tokens
         with suppress(OSError):
             (self.logs_dir / "models.json").write_text(json.dumps(models, indent=2) + "\n")
         return models

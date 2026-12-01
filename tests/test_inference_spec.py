@@ -203,3 +203,9 @@ def test_a_stored_swarm_that_does_not_load_is_skipped(tmp_path, caplog):
     with pytest.raises(ValidationError):
         store.get_swarm("old")
     store.close()
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.5, 262144, 300000])
+def test_output_limit_leaves_context_for_input(limit):
+    with pytest.raises(ValueError):
+        Inference(max_output_tokens=limit, context_window=262144)

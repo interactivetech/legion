@@ -1,4 +1,4 @@
-"""Compatibility setup for native Pi against Hugging Face's chat API."""
+"""Native Pi request settings and Hugging Face chat compatibility."""
 
 import json
 import shlex
@@ -24,9 +24,26 @@ HF_CHAT_EXTENSION = """export default function (pi) {
 """
 
 
+def timeout_setup(seconds, directory=PI_CONFIG_DIR):
+    """Merge Pi 1.5's HTTP idle and SDK request limits without discarding settings."""
+    script = (
+        'const fs = require("node:fs"); '
+        f'const dir = {json.dumps(str(directory))}; '
+        'fs.mkdirSync(dir, {recursive: true}); '
+        'const path = dir + "/settings.json"; '
+        'const settings = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : {}; '
+        f'settings.httpIdleTimeoutMs = {seconds * 1000}; '
+        'settings.retry ??= {}; settings.retry.provider ??= {}; '
+        f'settings.retry.provider.timeoutMs = {seconds * 1000}; '
+        'fs.writeFileSync(path, JSON.stringify(settings), {mode: 0o600});'
+    )
+    return f"node -e {shlex.quote(script)}"
+
+
 def attach_pi_setup(trial, inference):
     """`inference`: the agent's block (legion.models.Inference)."""
-    if inference.hf_router is None or inference.reasoning_effort in (None, "off"):
+    hf_chat = inference.hf_router is not None and inference.reasoning_effort not in (None, "off")
+    if not hf_chat and inference.request_timeout_seconds is None:
         return
 
     prepared = False
@@ -36,11 +53,14 @@ def attach_pi_setup(trial, inference):
         if prepared:
             return
         directory = f"{PI_CONFIG_DIR}/extensions"
+        commands = []
+        if hf_chat:
+            commands.append(f"mkdir -p {directory} && printf %s {shlex.quote(HF_CHAT_EXTENSION)} "
+                            f"> {directory}/legion-hf.js")
+        if inference.request_timeout_seconds is not None:
+            commands.append(timeout_setup(inference.request_timeout_seconds))
         await trial.agent.exec_as_agent(
-            trial.agent_environment,
-            f"mkdir -p {directory} && printf %s {shlex.quote(HF_CHAT_EXTENSION)} "
-            f"> {directory}/legion-hf.js",
-            timeout_sec=30,
+            trial.agent_environment, " && ".join(commands), timeout_sec=30,
         )
         prepared = True
 

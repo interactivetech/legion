@@ -56,6 +56,9 @@ HarnessName = Literal["pi", "codex", "claude-code"]
 def api_format(harness, inference, where="inference"):
     """The wire API a role of `harness` speaks on `inference`: Pi's is the block's; Codex's and
     Claude Code's, left unset, the one their Harbor class speaks. ValueError: one it does not."""
+    for setting in ("max_output_tokens", "request_timeout_seconds"):
+        if getattr(inference, setting) is not None and harness != "pi":
+            raise ValueError(f"{where}.{setting} is supported only by the pi harness")
     if harness == "pi":
         return inference.api_format
     speaks = [f.value for f in load(HARNESSES[harness].agent).MODEL_CONNECTION.supported_api_formats]

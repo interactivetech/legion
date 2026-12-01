@@ -488,8 +488,12 @@ def endpoint_spec(inference, backend="docker", window=None, namespace=""):
 
 
 @pytest.mark.parametrize("namespace", ["", "huggingface"])
-async def test_pi_gets_the_router_provider_bill_to_and_context_window(fakes, tmp_path, namespace):
-    ts = endpoint_spec({"hf_router": {"provider": "deepinfra"}},
+@pytest.mark.parametrize("max_output", [None, 32768])
+async def test_pi_gets_the_router_provider_bill_to_and_context_window(
+        fakes, tmp_path, namespace, max_output):
+    ts = endpoint_spec({"hf_router": {"provider": "deepinfra"},
+                        "max_output_tokens": max_output,
+                        "reasoning_effort": "minimal" if max_output else None},
                        window=262144, namespace=namespace)
     a = make_adapter(tmp_path / "work" / "agent-0000", "agent-0000", ts)
     _, events = await start(a)
@@ -498,7 +502,12 @@ async def test_pi_gets_the_router_provider_bill_to_and_context_window(fakes, tmp
     provider = pi_models(fakes)
     assert provider["baseUrl"] == "https://router.huggingface.co/v1"
     assert provider.get("headers", {}) == ({"X-HF-Bill-To": namespace} if namespace else {})
-    assert provider["models"] == [{"id": "moonshotai/Kimi-K2.5:deepinfra", "contextWindow": 262144}]
+    expected_model = {"id": "moonshotai/Kimi-K2.5:deepinfra", "contextWindow": 262144}
+    if max_output is not None:
+        expected_model["maxTokens"] = max_output
+        expected_model["reasoning"] = True
+        assert "--thinking minimal" in fakes.pi[0]
+    assert provider["models"] == [expected_model]
     assert "--model moonshotai/Kimi-K2.5:deepinfra" in fakes.pi[0]
     await a.close()
 

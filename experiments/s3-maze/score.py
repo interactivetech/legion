@@ -18,7 +18,7 @@ def main(root):
             continue
         row['score'] = int(row['outcome'] == 'win') if finished(row) else None
         if row.get('bundle'):
-            evidence = analyze(row['bundle'], row.get('search_started_at'))
+            evidence = analyze(row['bundle'], row.get('search_started_at'), row.get('search_seconds', 360))
             if row['score'] == 1 and not evidence['winners']:
                 raise ValueError(f'Win receipt has no verified in-window winner: {path}')
             rooms, total_unique, moves, reached = set(), 0, 0, []
@@ -27,7 +27,7 @@ def main(root):
                     continue
                 start = agent['final']['start']
                 in_window = [m for m in agent['moves']
-                             if timestamp(m['time']) <= row['search_started_at'] + 360]
+                             if timestamp(m['time']) <= row['search_started_at'] + row.get('search_seconds', 360)]
                 visited = {m['to'] for m in in_window if m.get('ok')} - {start}
                 moves += sum(bool(m.get('ok')) for m in in_window)
                 total_unique += len(visited)

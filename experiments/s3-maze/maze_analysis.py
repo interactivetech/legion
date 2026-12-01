@@ -9,7 +9,7 @@ def timestamp(value):
     return float(value) if isinstance(value, (int, float)) else datetime.fromisoformat(value).timestamp()
 
 
-def analyze(bundle, search_started=None):
+def analyze(bundle, search_started=None, search_seconds=360):
     run = results.load(bundle)
     agents = []
     for agent in run.agents:
@@ -45,7 +45,7 @@ def analyze(bundle, search_started=None):
             early |= any(timestamp(m['time']) < search_started for m in agent['moves'])
         if agent.get('reward') == 1:
             reached = agent['final'].get('reached_at')
-            if reached and (search_started is None or timestamp(reached) <= search_started + 360):
+            if reached and (search_started is None or timestamp(reached) <= search_started + search_seconds):
                 winners.append(agent['agent'])
             else:
                 late.append(agent['agent'])
@@ -60,7 +60,7 @@ def finished(receipt):
 def smoke_ok(receipt):
     if not finished(receipt) or not receipt.get('bundle'):
         return False
-    evidence = analyze(receipt['bundle'], receipt.get('search_started_at'))
+    evidence = analyze(receipt['bundle'], receipt.get('search_started_at'), receipt.get('search_seconds', 360))
     # Early verified wins may deliberately stop peers before they explore.
     if evidence['winners']:
         return True

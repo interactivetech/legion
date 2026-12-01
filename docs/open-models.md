@@ -433,6 +433,20 @@ tools and the resources; `LEGION_TOKEN` and the workers' `HF_TOKEN` stay in the 
 the server; Qwen3 on vLLM turns thinking off through the chat template, not the effort, so set
 such defaults on the server (vLLM can set default chat-template arguments at startup).
 
+`inference.max_output_tokens` (Pi only, positive integer) sets the model's `maxTokens`
+in Pi's `models.json`. It caps each response's combined reasoning and answer tokens;
+it is not a separate thinking budget and does not extend any timeout. When unset,
+Pi keeps its default. For example, 32768 with a 262144-token context leaves room
+for prompts and history. Pi 1.5.0 reduces the requested output limit when estimated
+remaining context is smaller; the server still enforces its own limits. Other
+harnesses reject this setting.
+
+`inference.request_timeout_seconds` (Pi only, positive integer) sets Pi 1.5's
+HTTP idle timeout and provider SDK request timeout through `settings.json`.
+For long reasoning calls, 1200 allows up to 20 minutes. This is separate from
+`workers.turn_timeout` and the experiment's wall-clock deadline. Pi's idle
+timeout otherwise defaults to 300 seconds; server and proxy limits still apply.
+
 ## Cost
 
 Tokens are reported under the type's `model` and priced from the `[input, output, cached]` row

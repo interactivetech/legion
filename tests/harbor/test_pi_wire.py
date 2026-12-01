@@ -2,13 +2,14 @@
 
 import json
 import os
+import shlex
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from legion.harbor.harnesses.pi import HF_CHAT_EXTENSION
+from legion.harbor.harnesses.pi import HF_CHAT_EXTENSION, timeout_setup
 
 
 @pytest.mark.skipif(
@@ -17,14 +18,17 @@ from legion.harbor.harnesses.pi import HF_CHAT_EXTENSION
 @pytest.mark.parametrize(
     "extension, expected_role", [(False, "developer"), (True, "system")]
 )
-def test_native_pi_reasoning_request(tmp_path, extension, expected_role):
+@pytest.mark.parametrize("effort", ["minimal", "low"])
+def test_native_pi_reasoning_request(tmp_path, extension, expected_role, effort):
     requests = []
+    headers = []
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
         def do_POST(self):
+            headers.append(self.headers)
             requests.append(
                 json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             )
@@ -60,7 +64,8 @@ def test_native_pi_reasoning_request(tmp_path, extension, expected_role):
                             "baseUrl": f"http://127.0.0.1:{server.server_port}/v1",
                             "apiKey": "fake-key",
                             "api": "openai-completions",
-                            "models": [{"id": "test-model", "reasoning": True}],
+                            "models": [{"id": "test-model", "reasoning": True,
+                                        "contextWindow": 262144, "maxTokens": 32768}],
                         }
                     }
                 }
@@ -70,6 +75,7 @@ def test_native_pi_reasoning_request(tmp_path, extension, expected_role):
             extensions = config / "extensions"
             extensions.mkdir()
             (extensions / "legion-hf.js").write_text(HF_CHAT_EXTENSION)
+        subprocess.run(shlex.split(timeout_setup(1200, config)), check=True, timeout=10)
         result = subprocess.run(
             [
                 "node",
@@ -84,7 +90,7 @@ def test_native_pi_reasoning_request(tmp_path, extension, expected_role):
                 "--model",
                 "test-model",
                 "--thinking",
-                "low",
+                effort,
                 "Reply OK.",
             ],
             cwd=tmp_path,
@@ -99,13 +105,15 @@ def test_native_pi_reasoning_request(tmp_path, extension, expected_role):
         )
         assert result.returncode == 0, result.stderr + result.stdout
         assert len(requests) == 1
+        assert headers[0]["X-Stainless-Timeout"] == "1200"
         payload = requests[0]
         assert payload["messages"][0]["role"] == expected_role
         assert payload["messages"][-1] == {
             "role": "user",
             "content": [{"type": "text", "text": "Reply OK."}],
         }
-        assert payload["reasoning_effort"] == "low"
+        assert payload["reasoning_effort"] == effort
+        assert payload.get("max_completion_tokens", payload.get("max_tokens")) == 32768
         events = [
             json.loads(line)
             for line in result.stdout.splitlines()

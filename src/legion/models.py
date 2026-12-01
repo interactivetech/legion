@@ -267,6 +267,10 @@ class Inference(BaseModel):
     # admission by the controller (LEGION_MAX_WORKING_ENFORCE=0: report only).
     max_working: int | None = Field(default=None, ge=1)
     context_window: int | None = Field(default=None, ge=1)  # tokens, when the server reports none
+    # Pi only: combined reasoning and answer tokens per response, not a reasoning budget.
+    max_output_tokens: int | None = Field(default=None, ge=1, strict=True)
+    # Pi only: SDK request timeout and HTTP idle timeout; independent of turn timeout.
+    request_timeout_seconds: int | None = Field(default=None, ge=1, strict=True)
     # urls only: scrape each server's vLLM `/metrics` into the health snapshots (docs/health.md)
     metrics: bool = False
     # Pi's `--thinking` level; None: Pi's default
@@ -331,6 +335,9 @@ class Inference(BaseModel):
         if self.metrics and not self.preflight:
             raise ValueError("metrics is scraped by the controller, which preflight: false "
                              "keeps off these endpoints")
+        if (self.max_output_tokens is not None and self.context_window is not None
+                and self.max_output_tokens >= self.context_window):
+            raise ValueError("max_output_tokens must be smaller than context_window to leave input room")
         return self
 
     def held(self) -> Inference:

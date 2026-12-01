@@ -1,7 +1,7 @@
 # s3-maze: local scaling and cooperation pilot
 
 The original `spec.yaml` is the Slurm recipe. `local.yaml` and `run_local.py`
-add a local Docker pilot without modifying the maze tasks or shared Legion models.
+add a local Docker pilot without modifying the maze tasks.
 All agents use `qwen3.8-27b` at `http://100.36.106.121:8001/v1` with
 `WORKER_API_KEY`. There is no model operator. The human launches every command.
 
@@ -158,3 +158,52 @@ an HTTP swarm DELETE before local finalization. In particular, setting LEGION_UR
 makes the CLI treat a local controller as remote and bypasses local shutdown.
 For manual cleanup use `env -u LEGION_URL LEGION_CURRENT=... uv run legion stop
 <swarm> --delete --yes`, so the CLI can detect the local process.
+
+### Longer reasoning diagnostic smoke
+
+Use `--diagnostic` with a **fresh root** to try a 32768-token response limit.
+This counts reasoning plus answer tokens, with the context left at 262144.
+The worker defaults to `minimal`, Pi’s lowest enabled reasoning level.
+The diagnostic allows 900 seconds for initialization, 1800 seconds for search,
+1860 seconds for the search turn, and 1980 seconds for the worker safety timeout.
+The Trial run limit is 4200 seconds. The protocol records these settings and
+cannot be mixed with six-minute results. Only smoke runs are supported; this
+is a feasibility check before choosing a new scaling protocol.
+
+Run manually, sequentially (keep `WORKER_API_KEY` set):
+
+```sh
+uv run python experiments/s3-maze/run_local.py --diagnostic --plan
+uv run python experiments/s3-maze/run_local.py --diagnostic --prepare --root runs/s3-maze-32k
+uv run python experiments/s3-maze/run_local.py --diagnostic --smoke --agents 4 --watch --root runs/s3-maze-32k
+```
+
+Preparation uses the existing Docker build cache. The smoke can take roughly
+45–55 minutes including initialization and finalization. There is no automatic
+infrastructure retry in diagnostic mode; inspect the receipt before rerunning.
+`--watch` follows lifecycle events and prints the board token. It does not yet
+stream partial model text; that feature remains in `STREAMING_PLAN.md`.
+
+This also sets Pi’s HTTP idle and SDK request timeouts to 1200 seconds
+(Pi 1.5 defaults its HTTP idle timeout to 300 seconds). It does not change
+a server or proxy request timeout. If a response still ends with
+`terminated` at about 300 seconds, retain its logs and investigate that layer;
+a larger output ceiling alone cannot fix it. Watch for actual maze moves and
+board posts before spending time on another matrix. An all-reasoning response
+can still consume the larger limit without taking a useful action.
+
+Set `--reasoning-effort` to `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or
+`max` to override the level. Changing it requires a fresh root; pass the same
+flag for preparation and smoke so the frozen protocol matches. For example:
+
+```sh
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --prepare --root runs/s3-maze-32k-low
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --smoke --agents 4 --watch --root runs/s3-maze-32k-low
+```
+
+This is a request to the server, not an enforced token allocation. Pi sends the
+selected level as `reasoning_effort` on this OpenAI-compatible connection. The
+Qwen server may ignore or reject unsupported levels; `off` alone does not ensure
+Qwen thinking is disabled without matching server chat-template settings.
+The 32768 output-token ceiling remains separate from the requested effort.
+The original six-minute protocol retains Pi’s default unless an override is given.
