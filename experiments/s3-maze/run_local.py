@@ -4,8 +4,10 @@ import asyncio
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -220,16 +222,45 @@ async def attempt(root, tree, mode, agents, number, watch):
     return data
 
 
+def materialize(root, snapshot):
+    """Dataset scripts resolve __file__; they cannot run out of Hub blob symlinks."""
+    destination = root / 'dataset'
+    marker = root / 'dataset-revision.json'
+    if destination.exists():
+        if not marker.exists() or json.loads(marker.read_text()) != {'revision': REV}:
+            raise RuntimeError('Existing preparation dataset is unrecognized; use a fresh root')
+        return destination
+    with tempfile.TemporaryDirectory(prefix='.prepare-', dir=root) as temporary:
+        staged = Path(temporary) / 'dataset'
+        shutil.copytree(snapshot, staged, symlinks=False)
+        staged.rename(destination)
+    save(marker, {'revision': REV})
+    return destination
+
+
+def preparation_command(root, label, args, cwd=None):
+    print(f'Preparing: {label} (output: {root / "prepare.log"})', flush=True)
+    with (root / 'prepare.log').open('ab') as log:
+        log.write(f'\nPreparing: {label}\n'.encode())
+        log.flush()
+        result = subprocess.run(args, cwd=cwd, stdout=log, stderr=log, check=False)
+    if result.returncode:
+        raise RuntimeError(f'{label} failed (exit {result.returncode}); see {root / "prepare.log"}')
+
+
 def prepare(root):
     snapshot = Path(snapshot_download(REPO, repo_type='dataset', revision=REV))
-    subprocess.run([sys.executable, str(snapshot / 'check.py'), '--env', 'none'],
-                   cwd=snapshot, check=True)
+    source = materialize(root, snapshot)
+    preparation_command(root, 'dataset checks (no containers)',
+                        [sys.executable, str(source / 'check.py'), '--env', 'none'], cwd=source)
     for tree in [*TREES, 'maze-t32']:
-        environment = snapshot / 'tasks' / tree / 'environment'
-        subprocess.run(['docker', 'compose', '-f', str(environment / 'docker-compose.yaml'),
-                        'build'], cwd=environment, check=True)
-        subprocess.run(['docker', 'build', '-t', f'legion-maze-verifier-{tree}',
-                        str(snapshot / 'tasks' / tree / 'tests')], check=True)
+        environment = source / 'tasks' / tree / 'environment'
+        preparation_command(root, f'{tree} agent and maze images',
+                            ['docker', 'compose', '-f', str(environment / 'docker-compose.yaml'),
+                             'build'], cwd=environment)
+        preparation_command(root, f'{tree} verifier image',
+                            ['docker', 'build', '-t', f'legion-maze-verifier-{tree}',
+                             str(source / 'tasks' / tree / 'tests')])
     save(root / 'prepared.json', {'revision': REV})
 
 
@@ -269,7 +300,10 @@ async def main(args):
             raise SystemExit('Incompatible protocol; use a fresh root')
         save(path, PROTOCOL)
         if args.prepare:
-            await asyncio.to_thread(prepare, root)
+            try:
+                await asyncio.to_thread(prepare, root)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise SystemExit(f'Preparation failed: {exc}') from None
             return
         if not os.environ.get('WORKER_API_KEY'):
             raise SystemExit('Set WORKER_API_KEY for port 8001')

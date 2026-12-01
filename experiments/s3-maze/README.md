@@ -49,7 +49,8 @@ uv run python experiments/s3-maze/run_local.py --prepare --root runs/s3-maze-loc
 ```
 
 `--plan` is offline and starts nothing. `--prepare` is a user-launched operation:
-it downloads the pinned snapshot, runs the dataset's no-container checks, builds
+it downloads the pinned snapshot, copies it to regular files under the result
+root's `dataset/`, runs the dataset's no-container checks, builds
 all four task compose images and their verifier images, and records preparation
 only after success. Cold preparation is outside the measured session budget.
 The task grader's oracle and negative checks belong to this preparation step;
@@ -130,3 +131,21 @@ The dataset's ideal-search analysis motivates this task; it does not predict
 these agents' performance. Larger teams receive more total moves and inference.
 Compare independent and communicating teams at the same size to attribute gains
 to cooperation. Do not require an upward curve as an acceptance criterion.
+
+### Preparation diagnostics
+
+Hub snapshots contain file symlinks. The dataset check scripts resolve their own
+paths, so preparation materializes a regular-file copy before executing them.
+The copy is pinned by `dataset-revision.json` and reused on retries. It is for
+preparation only; measured agents still receive the original pinned Harbor tasks
+through Legion's normal task download, not this reference-containing directory.
+
+Every preparation stage writes stdout/stderr to `prepare.log`, and a failed stage
+names that log without marking preparation complete. In another terminal:
+
+```sh
+tail -F runs/s3-maze-local/prepare.log
+```
+
+After correcting the reported problem, rerun the same `--prepare` command. No
+smoke or measured jobs start during preparation.
