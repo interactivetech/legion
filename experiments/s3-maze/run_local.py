@@ -267,7 +267,7 @@ def prepare(root):
     snapshot = Path(snapshot_download(REPO, repo_type='dataset', revision=REV))
     source = materialize(root, snapshot)
     preparation_command(root, 'dataset checks (no containers)',
-                        [sys.executable, str(source / 'check.py'), '--env', 'none'], cwd=source)
+                        [sys.executable, str(HERE / 'check_local.py'), str(source)], cwd=source)
     for tree in [*TREES, 'maze-t32']:
         environment = source / 'tasks' / tree / 'environment'
         preparation_command(root, f'{tree} agent and maze images',

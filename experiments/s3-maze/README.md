@@ -207,3 +207,18 @@ Qwen server may ignore or reject unsupported levels; `off` alone does not ensure
 Qwen thinking is disabled without matching server chat-template settings.
 The 32768 output-token ceiling remains separate from the requested effort.
 The original six-minute protocol retains Pi’s default unless an override is given.
+
+### Host port collisions during dataset checks
+
+Preparation invokes the pinned dataset's unchanged checker through `check_local.py`.
+The wrapper selects ports on `0.0.0.0`, matching the service's bind address rather
+than probing loopback only. Since selecting a port and binding in a child process
+still leaves a race, it retries an explicit Linux `EADDRINUSE` startup failure
+up to four times, with a fresh port and updated service URL. Other failures still
+stop preparation, and exhausted retries do not mark it prepared. The wrapper does
+not alter dataset files, grading rules, or measured task services.
+
+If preparation fails, correct the error and rerun `--prepare` with the same
+protocol flags and root. Chain smoke with `&&` so it starts only after successful
+preparation. Both commands must spell the root identically (`minimal`, including
+the final `l`).
