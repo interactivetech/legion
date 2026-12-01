@@ -108,7 +108,8 @@ def search(folder, env, swarm, agents, watch, stop, protocol, stream=False, line
                 [sys.executable, '-m', 'legion.cli', 'status', swarm,
                  *(['--stream', '--lines', str(lines), *(['--scroll'] if scroll else [])]
                    if stream else ['--events', '--follow'])],
-                cwd=folder, env=dict(connection, PYTHONUNBUFFERED='1'), stderr=log)
+                cwd=folder, env=dict(connection, PYTHONUNBUFFERED='1', LEGION_LIVE_EMBEDDED='1'),
+                stderr=log)
         setup_end = time.monotonic() + protocol['readiness_seconds']
         next_report = 0
         while time.monotonic() < setup_end:
@@ -155,7 +156,8 @@ def search(folder, env, swarm, agents, watch, stop, protocol, stream=False, line
             deadline_hit = True
     except BaseException as exc:
         lifecycle.update(failure_at=time.time(), error=f'{type(exc).__name__}: {exc}')
-        print(f"Terminal error: {lifecycle['error']}", flush=True)
+        if not stop.is_set():
+            print(f"Terminal error: {lifecycle['error']}", flush=True)
         raise
     finally:
         lifecycle.update(stop_requested_at=time.time(),
@@ -244,15 +246,16 @@ async def attempt(root, tree, mode, agents, number, watch, protocol, stream=Fals
                     'deadline_loss' if deadline and valid else 'loss' if valid else 'unknown')
     except asyncio.CancelledError:
         interrupted_at = time.time()
-        data.update(failure_at=interrupted_at, operator_interrupt_at=interrupted_at)
+        data.update(outcome='infrastructure_failure', error='Operator interrupted run',
+                    failure_at=interrupted_at, operator_interrupt_at=interrupted_at,
+                    shutdown_reason='operator_interrupt')
         stop.set()
         if work is not None:
             try:
-                await work
+                bundle, deadline, started = await work
+                data.update(bundle=str(bundle), deadline_hit=deadline, search_started_at=started)
             except (OSError, RuntimeError, ValueError, ClientError, SpecError, subprocess.SubprocessError):
                 pass  # Search cleanup ran before the board is stopped below.
-        data.update(outcome='infrastructure_failure', error='Operator interrupted run',
-                    shutdown_reason='operator_interrupt')
         raise
     except (OSError, RuntimeError, ValueError, ClientError, BoardError, SpecError, subprocess.SubprocessError) as exc:
         data.update(outcome='infrastructure_failure', error=f'{type(exc).__name__}: {exc}',
@@ -268,7 +271,11 @@ async def attempt(root, tree, mode, agents, number, watch, protocol, stream=Fals
                 finally:
                     await board.stop()
         except (OSError, RuntimeError, ValueError, BoardError) as exc:
-            data.update(outcome='infrastructure_failure', error=f'Board export: {exc}')
+            error = f'Board export: {exc}'
+            data.setdefault('cleanup_errors', []).append({'at': time.time(), 'error': error})
+            data.setdefault('error', error)
+            data['outcome'] = 'infrastructure_failure'
+            print(error, flush=True)
         finally:
             phase_file = folder / 'phase.json'
             if phase_file.exists():
@@ -433,4 +440,8 @@ if __name__ == '__main__':
                         help='Pi thinking level; diagnostic defaults to low; use a fresh root when changing it')
     parser.add_argument('--diagnostic', action='store_true',
                         help='Separate smoke protocol: 32768 output tokens, 30-minute search; no automatic retry')
-    asyncio.run(main(parser.parse_args()))
+    try:
+        asyncio.run(main(parser.parse_args()))
+    except KeyboardInterrupt:
+        print('Stopped by operator; attempt receipts and logs retained.', file=sys.stderr)
+        raise SystemExit(130) from None

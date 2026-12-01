@@ -13,8 +13,12 @@ adding all deltas to terminal history. Use `--lines 8` for a smaller window or
 `--scroll` for the original full output. JSON and redirected/piped output remain
 append-only. The previous terminal screen and cursor return when the viewer exits.
 
-Streaming follows until Ctrl-C, which detaches the viewer and leaves agents
-running. `--type`, `--state` and `--parent` select agents at attachment time.
+Press **q** to close the rolling viewer while agents keep running. The terminal
+input settings are restored on exit. In a standalone `legion status --stream`
+viewer, Ctrl-C also detaches. In the maze driver, Ctrl-C stops the entire smoke;
+the embedded view labels this explicitly. Use q there to hide only the view.
+
+`--type`, `--state` and `--parent` select agents at attachment time.
 `--stream` cannot be combined with `--events`. Reasoning is included when Pi
 emits it; `--no-reasoning` hides it in both text and JSON views. Text output
 labels agents and event kinds and strips terminal controls. Waiting notices mean

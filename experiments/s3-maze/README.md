@@ -72,7 +72,8 @@ Use `--stream` to imply `--watch` and follow partial text, reasoning, and tool
 activity from every agent. In a terminal it redraws a small rolling window of
 12 recent actions; add `--lines 8` for fewer rows or `--scroll` for full output.
 Long output is shortened and adjacent fragments share a row. Piped/JSON streams
-retain full output. Ctrl-C in the driver still shuts down the experiment;
+retain full output. **Press q to hide the rolling view and let the smoke continue.**
+Ctrl-C in the driver shuts down the experiment;
 Ctrl-C in a separately attached `legion status SWARM --stream` only detaches. Treat printed
 tokens and terminal recordings as private. Independent runs explicitly say the
 board is disabled. A browser on a different machine needs an SSH port forward to
@@ -240,6 +241,10 @@ is no NVM installation. A setup error `node: command not found` happens before
 model inference or search and cannot qualify a smoke run. Stop the failed driver
 and let its cleanup finish before rerunning the smoke with the same root.
 Preparation does not need repeating when `prepared.json` is present.
+
+Ctrl-C shutdown preserves the board until export and exits with code 130 without
+a Python traceback. Interrupted receipts keep the original reason; cleanup
+errors are recorded separately. Historical receipts are retained.
 
 ### Failure and shutdown evidence
 

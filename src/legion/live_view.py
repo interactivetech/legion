@@ -1,6 +1,8 @@
 """Operator live viewer. Ctrl-C only releases this viewer's lease."""
 
 import json
+import os
+import select
 import shutil
 import signal
 import sys
@@ -8,6 +10,7 @@ import threading
 import time
 import unicodedata
 from collections import deque
+from contextlib import ExitStack, contextmanager
 
 import typer
 
@@ -47,8 +50,9 @@ def clip(value, width, tail=False):
 class RollingView:
     """A small, bounded screen of recent actions; adjacent deltas share a row."""
 
-    def __init__(self, swarm, lines=12):
+    def __init__(self, swarm, lines=12, embedded=False):
         self.swarm = swarm
+        self.embedded = embedded
         self.rows = deque(maxlen=lines)
         self.updated = time.monotonic()
 
@@ -70,7 +74,8 @@ class RollingView:
 
     def frame(self, columns, height):
         width = max(1, columns - 1)  # spare the last column: no automatic terminal wrapping
-        header = f'{self.swarm} | latest actions | Ctrl-C detaches | --scroll for full output'
+        controls = 'q hides view; Ctrl-C stops smoke' if self.embedded else 'q / Ctrl-C detach'
+        header = f'{controls} | {self.swarm} | latest actions'
         if height <= 1:
             return clip(header, width)
         count = max(0, min(self.rows.maxlen, height - 3))
@@ -88,10 +93,35 @@ class RollingView:
         typer.echo('\x1b[H' + self.frame(columns, height) + '\x1b[J', nl=False)
 
 
+@contextmanager
+def terminal_quit_key():
+    """Read q without Enter, preserving signal handling and restoring terminal settings."""
+    if os.name != 'posix' or not sys.stdin.isatty():
+        yield lambda: False
+        return
+    # POSIX terminal controls are optional; non-POSIX viewers still support Ctrl-C.
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    previous = termios.tcgetattr(fd)
+
+    def pressed():
+        return bool(select.select([fd], [], [], 0)[0] and b'q' in os.read(fd, 128).lower())
+
+    try:
+        tty.setcbreak(fd)
+        yield pressed
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+
+
 def follow(api, swarm, agents=None, reasoning=True, as_json=False, scroll=False, lines=12):
     subscription, epoch, cursor = None, None, 0
-    rolling = RollingView(swarm, lines) if sys.stdout.isatty() and not (as_json or scroll) else None
+    embedded = os.environ.get('LEGION_LIVE_EMBEDDED') == '1'
+    rolling = RollingView(swarm, lines, embedded) if sys.stdout.isatty() and not (as_json or scroll) else None
     previous_term = None
+    keys, quit_requested, hidden = ExitStack(), lambda: False, False
 
     def terminate_viewer(_signum, _frame):
         raise KeyboardInterrupt  # driver cleanup must restore the screen like Ctrl-C
@@ -111,9 +141,13 @@ def follow(api, swarm, agents=None, reasoning=True, as_json=False, scroll=False,
         if rolling is not None:
             if threading.current_thread() is threading.main_thread():
                 previous_term = signal.signal(signal.SIGTERM, terminate_viewer)
+            quit_requested = keys.enter_context(terminal_quit_key())
             typer.echo('\x1b[?1049h\x1b[?25l', nl=False)
             rolling.draw()
         while True:
+            if quit_requested():
+                hidden = True
+                break
             try:
                 if subscription is None:
                     info = api.live_subscribe(swarm, agents)
@@ -122,10 +156,13 @@ def follow(api, swarm, agents=None, reasoning=True, as_json=False, scroll=False,
                         notice('reset', 'controller live buffer reset; some output is unavailable')
                         cursor = 0
                     epoch = info['epoch']
-                    notice('notice', 'attached; waiting for live output (Ctrl-C detaches)')
+                    controls = ('q hides view; Ctrl-C stops smoke' if embedded and rolling else
+                                'Ctrl-C stops smoke' if embedded else
+                                'q / Ctrl-C detach' if rolling else 'Ctrl-C detaches')
+                    notice('notice', f'attached; waiting for live output ({controls})')
                     if rolling is not None:
                         rolling.draw()
-                page = api.live_poll(swarm, subscription, cursor, epoch)
+                page = api.live_poll(swarm, subscription, cursor, epoch, wait=1 if rolling else 15)
                 if page['reset']:
                     notice('reset', 'controller live buffer reset')
                 if page['gap']:
@@ -150,10 +187,13 @@ def follow(api, swarm, agents=None, reasoning=True, as_json=False, scroll=False,
     except KeyboardInterrupt:
         pass
     finally:
+        keys.close()
         if previous_term is not None:
             signal.signal(signal.SIGTERM, previous_term)
         if rolling is not None:
             typer.echo('\x1b[?25h\x1b[?1049l', nl=False)
+            if hidden and embedded:
+                typer.echo('Live view closed; smoke continues. Ctrl-C stops the smoke.')
         if subscription is not None:
             try:
                 api.live_detach(swarm, subscription)

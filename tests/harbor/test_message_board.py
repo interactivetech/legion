@@ -25,6 +25,37 @@ def BoardRuntime(state_dir):
     return BoardResource({}, state_dir=state_dir, agents=[], secrets=[])
 
 
+@pytest.mark.skipif(os.name != 'posix', reason='terminal process groups require POSIX')
+def test_terminal_interrupt_leaves_local_board_available_for_export(tmp_path):
+    """Ctrl-C reaches the owner; it exports the real board before explicitly stopping it."""
+    script = '''
+import asyncio, os, signal, sys
+from pathlib import Path
+from legion.harbor.builtin.resources.message_board import Resource
+
+async def main():
+    stopped = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGINT, stopped.set)
+    resource = Resource({}, state_dir=Path(sys.argv[1]) / 'state', agents=[], secrets=[])
+    try:
+        await resource.start()
+        resource.client.post(resource.client.channel_id('general'), 'retain-on-interrupt')
+        os.killpg(os.getpgrp(), signal.SIGINT)
+        await stopped.wait()
+        (Path(sys.argv[1]) / 'export').mkdir()
+        await resource.export(Path(sys.argv[1]) / 'export')
+    finally:
+        await resource.stop()
+
+asyncio.run(main())
+'''
+    result = subprocess.run([sys.executable, '-c', script, str(tmp_path)],
+                            start_new_session=True, capture_output=True, text=True,
+                            timeout=20, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'retain-on-interrupt' in (tmp_path / 'export/board.jsonl').read_text()
+
+
 @pytest.fixture
 async def board(tmp_path, monkeypatch):
     runtime = BoardRuntime(tmp_path / "state")

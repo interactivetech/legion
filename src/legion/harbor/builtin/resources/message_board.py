@@ -345,6 +345,7 @@ class Resource:
             str(self.data_dir),
             stdout=self.log,
             stderr=self.log,
+            start_new_session=True,  # the owner must export before stopping on terminal Ctrl-C
         )
         try:
             if await init.wait():
@@ -371,6 +372,7 @@ class Resource:
             str(self.socket_path),
             stdout=self.log,
             stderr=self.log,
+            start_new_session=True,  # terminal signals belong to the resource owner
         )
         with Client(self.url, self.operator_token, timeout=0.5, max_retries=0) as probe:
             for _ in range(100):

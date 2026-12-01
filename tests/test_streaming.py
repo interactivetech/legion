@@ -70,34 +70,43 @@ def test_four_agents_stream_before_turn_completion_and_detach(tiny):
         if os.name == 'posix':
             import pty  # optional POSIX terminal boundary, used only by this viewer check
 
-            master, slave = pty.openpty()
-            terminal = bytearray()
-            os.set_blocking(master, False)
-            viewer = subprocess.Popen(
-                [sys.executable, '-m', 'legion.cli', 'status', 'tiny', '--stream', '--lines', '4'],
-                stdout=slave, stderr=slave, env={**os.environ, 'COLUMNS': '80', 'LINES': '10'})
-            os.close(slave)
+            for mode in ('quit_key', 'terminate'):
+                master, slave = pty.openpty()
+                terminal = bytearray()
+                os.set_blocking(master, False)
+                viewer = subprocess.Popen(
+                    [sys.executable, '-m', 'legion.cli', 'status', 'tiny', '--stream', '--lines', '4'],
+                    stdin=slave, stdout=slave, stderr=slave,
+                    env={**os.environ, 'COLUMNS': '80', 'LINES': '10',
+                         'LEGION_LIVE_EMBEDDED': '1' if mode == 'quit_key' else '0'})
 
-            def received():
+                def received(master=master, terminal=terminal):
+                    try:
+                        while chunk := os.read(master, 65536):
+                            terminal.extend(chunk)
+                    except (BlockingIOError, OSError):
+                        pass  # no bytes yet, or the terminal closed after viewer exit
+                    return b'tool_result' in terminal
+
                 try:
-                    while chunk := os.read(master, 65536):
-                        terminal.extend(chunk)
-                except (BlockingIOError, OSError):
-                    pass  # no bytes yet, or the terminal closed after viewer exit
-                return b'tool_result' in terminal
-
-            try:
-                tiny.wait(received)
-                viewer.terminate()  # the maze driver's normal viewer cleanup uses SIGTERM
-                assert viewer.wait(timeout=5) == 0
-                received()
-                assert b'\x1b[?1049h' in terminal and b'\x1b[?1049l' in terminal
-                assert b'\x1b[?25h' in terminal  # cursor restored on detach
-            finally:
-                if viewer.poll() is None:
-                    viewer.terminate()
-                    viewer.wait(timeout=5)
-                os.close(master)
+                    tiny.wait(received)
+                    if mode == 'quit_key':
+                        os.write(master, b'q')
+                    else:
+                        viewer.terminate()  # driver cleanup uses SIGTERM
+                    assert viewer.wait(timeout=5) == 0
+                    received()
+                    assert b'\x1b[?1049h' in terminal and b'\x1b[?1049l' in terminal
+                    assert b'\x1b[?25h' in terminal  # cursor restored on detach
+                    if mode == 'quit_key':
+                        assert b'Ctrl-C stops smoke' in terminal
+                        assert b'Live view closed; smoke continues.' in terminal
+                finally:
+                    if viewer.poll() is None:
+                        viewer.terminate()
+                        viewer.wait(timeout=5)
+                    os.close(master)
+                    os.close(slave)
     finally:
         api.live_detach('tiny', one['id'])
         api.live_detach('tiny', two['id'])
