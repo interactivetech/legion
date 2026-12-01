@@ -21,6 +21,7 @@ from legion.client import Client, ClientError
 from legion.current import read_current
 from legion.harbor.builtin.resources.message_board import Resource
 from legion.harbor.spec import Spec
+from legion.ops import SpecError, end_local
 
 HERE = Path(__file__).resolve().parent
 REPO = 'HuggingFaceSwarms/s3-maze'
@@ -128,13 +129,12 @@ def search(folder, env, swarm, agents, watch, stop):
     finally:
         current = read_current(folder / '.legion/current')
         if current and not list((folder / '.legion').glob('*/run.json')):
-            connection = dict(env, LEGION_URL=current['url'], LEGION_TOKEN=current['token'])
-            try:
-                command(folder, connection, 'stop', swarm, '--delete', '--yes', timeout=420)
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                if (read_current(folder / '.legion/current')
-                        and not list((folder / '.legion').glob('*/run.json'))):
-                    raise
+            # End the local process without DELETE: deleting first destroys the rows
+            # localrun needs for its final bundle. A pinned LEGION_URL disables the
+            # CLI's local-run detection, so use the existing local lifecycle helper.
+            shutdown_env = dict(env, LEGION_CURRENT=str(folder / '.legion/current'))
+            shutdown_env.pop('LEGION_URL', None)
+            end_local(current, shutdown_env)
         if watcher is not None and watcher.poll() is None:
             watcher.terminate()
             try:
@@ -196,11 +196,11 @@ async def attempt(root, tree, mode, agents, number, watch):
         if work is not None:
             try:
                 await work
-            except (OSError, RuntimeError, ValueError, ClientError, subprocess.SubprocessError):
+            except (OSError, RuntimeError, ValueError, ClientError, SpecError, subprocess.SubprocessError):
                 pass  # Search cleanup ran before the board is stopped below.
         data.update(outcome='infrastructure_failure', error='Operator interrupted run')
         raise
-    except (OSError, RuntimeError, ValueError, ClientError, BoardError, subprocess.SubprocessError) as exc:
+    except (OSError, RuntimeError, ValueError, ClientError, BoardError, SpecError, subprocess.SubprocessError) as exc:
         data.update(outcome='infrastructure_failure', error=f'{type(exc).__name__}: {exc}')
     finally:
         try:

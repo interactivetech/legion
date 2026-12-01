@@ -149,3 +149,12 @@ tail -F runs/s3-maze-local/prepare.log
 
 After correcting the reported problem, rerun the same `--prepare` command. No
 smoke or measured jobs start during preparation.
+
+### Local controller shutdown
+
+The driver ends the discovered local controller through Legion's local lifecycle
+helper, preserving swarm rows until the native bundle is written. Do not send
+an HTTP swarm DELETE before local finalization. In particular, setting LEGION_URL
+makes the CLI treat a local controller as remote and bypasses local shutdown.
+For manual cleanup use `env -u LEGION_URL LEGION_CURRENT=... uv run legion stop
+<swarm> --delete --yes`, so the CLI can detect the local process.
