@@ -1,5 +1,8 @@
 # Local SmallMath scaling pilot
 
+See [the completed pilot's findings](FINDINGS.md) for results, scaling limitations,
+and recommended follow-up experiments.
+
 Current timing is protocol 4, configured with `--turn-timeout`; numbered
 protocol sections below retain the history of earlier smoke fixes.
 
