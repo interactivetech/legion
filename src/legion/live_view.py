@@ -74,7 +74,7 @@ class RollingView:
 
     def frame(self, columns, height):
         width = max(1, columns - 1)  # spare the last column: no automatic terminal wrapping
-        controls = 'q hides view; Ctrl-C stops smoke' if self.embedded else 'q / Ctrl-C detach'
+        controls = 'q hides view; Ctrl-C stops run' if self.embedded else 'q / Ctrl-C detach'
         header = f'{controls} | {self.swarm} | latest actions'
         if height <= 1:
             return clip(header, width)
@@ -156,8 +156,8 @@ def follow(api, swarm, agents=None, reasoning=True, as_json=False, scroll=False,
                         notice('reset', 'controller live buffer reset; some output is unavailable')
                         cursor = 0
                     epoch = info['epoch']
-                    controls = ('q hides view; Ctrl-C stops smoke' if embedded and rolling else
-                                'Ctrl-C stops smoke' if embedded else
+                    controls = ('q hides view; Ctrl-C stops run' if embedded and rolling else
+                                'Ctrl-C stops run' if embedded else
                                 'q / Ctrl-C detach' if rolling else 'Ctrl-C detaches')
                     notice('notice', f'attached; waiting for live output ({controls})')
                     if rolling is not None:
@@ -193,7 +193,7 @@ def follow(api, swarm, agents=None, reasoning=True, as_json=False, scroll=False,
         if rolling is not None:
             typer.echo('\x1b[?25h\x1b[?1049l', nl=False)
             if hidden and embedded:
-                typer.echo('Live view closed; smoke continues. Ctrl-C stops the smoke.')
+                typer.echo('Live view closed; experiment continues. Ctrl-C stops the run.')
         if subscription is not None:
             try:
                 api.live_detach(swarm, subscription)

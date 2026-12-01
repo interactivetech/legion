@@ -264,3 +264,29 @@ The approved plan requires passing checks before pushing. Implementation is
 committed locally, preserving the three earlier local commits; **push is blocked**
 until these baseline checks pass. No experiment, endpoint probe or image build
 was launched.
+
+## Thirty-minute matched matrix enabled
+
+The diagnostic protocol now supports the 15-cell scaling/cooperation matrix
+without changing its frozen settings. Existing qualifying smokes in
+`runs/s3-maze-live` are reused; `maze-t32` remains excluded from scoring.
+`--diagnostic --minutes 720 --stream --lines 8` admits cells sequentially under
+a 12-hour budget, with no automatic retry reserve. The offline `--plan` now
+includes the exact matrix, preparation/qualification state, admission allowances
+and resume decisions. Paired success comparisons separate team-size gains
+from cooperation at the same size. See README.md for launch and score commands.
+No matrix, model probe or build was launched while implementing this support.
+
+Matrix validation: all 15 generated files pass real `Spec.load` with identical
+limits and the expected task/team/resource settings. Offline admission/resume
+checks cover budget deferral, manual retry, completed losses, unsettled receipts,
+retry limits and protocol mismatch. Paired-scoring checks cover joint success,
+discordant outcomes, missing comparisons and mixed search windows. Existing
+preparation/protocol/smoke receipts remain byte-for-byte unchanged. Lint passes;
+the full parallel suite retains the known Git environment blockers.
+
+The matrix readiness plan reports both existing smokes qualified and all 15 cells
+pending. Streaming regression coverage passes (11 tests). The full suite is
+still blocked by the previously reproduced Git/credential-helper failures; one
+parallel run also hit the previously observed gateway-usage timing failure,
+which passes in isolation. No tests were gated or weakened for these blockers.

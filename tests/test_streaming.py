@@ -99,8 +99,8 @@ def test_four_agents_stream_before_turn_completion_and_detach(tiny):
                     assert b'\x1b[?1049h' in terminal and b'\x1b[?1049l' in terminal
                     assert b'\x1b[?25h' in terminal  # cursor restored on detach
                     if mode == 'quit_key':
-                        assert b'Ctrl-C stops smoke' in terminal
-                        assert b'Live view closed; smoke continues.' in terminal
+                        assert b'Ctrl-C stops run' in terminal
+                        assert b'Live view closed; experiment continues.' in terminal
                 finally:
                     if viewer.poll() is None:
                         viewer.terminate()

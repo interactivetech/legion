@@ -7,6 +7,10 @@ All agents use `qwen3.8-27b` at `http://100.36.106.121:8001/v1` with
 
 ## Protocol
 
+Two frozen protocols are supported: the original six-minute search and the
+30-minute `--diagnostic` search validated by the recent smokes. Every condition
+in one result root uses the same protocol; results from the two are never pooled.
+
 Pin: `HuggingFaceSwarms/s3-maze` at
 `0dfa43b3a7e996f3abdf6fa9286d900dfd128998`.
 Measured trees: `maze-t01`, `maze-t09`, `maze-t17`. Smoke: `maze-t32` only.
@@ -93,7 +97,7 @@ retries. Smokes are excluded. With only three trees, success fractions are coars
 this pilot is not evidence of statistical significance.
 
 - **Win:** a native verifier awards 1 and the service records arrival within the
-  six-minute search window. A model assertion or controller notification is insufficient.
+  declared search window (six or 30 minutes). A model assertion or controller notification is insufficient.
   Deliberate stopping of peers does not erase the winning evidence.
 - **Loss:** all service evidence is present, no in-window exit exists, and native
   grading completed normally (including move exhaustion).
@@ -166,7 +170,7 @@ makes the CLI treat a local controller as remote and bypasses local shutdown.
 For manual cleanup use `env -u LEGION_URL LEGION_CURRENT=... uv run legion stop
 <swarm> --delete --yes`, so the CLI can detect the local process.
 
-### Longer reasoning diagnostic smoke
+### Thirty-minute smoke and scaling matrix
 
 Use `--diagnostic` with a **fresh root** to try a 32768-token response limit.
 This counts reasoning plus answer tokens, with the context left at 262144.
@@ -174,8 +178,9 @@ The diagnostic defaults to endpoint-supported `low` reasoning.
 The diagnostic allows 900 seconds for initialization, 1800 seconds for search,
 1860 seconds for the search turn, and 1980 seconds for the worker safety timeout.
 The Trial run limit is 4200 seconds. The protocol records these settings and
-cannot be mixed with six-minute results. Only smoke runs are supported; this
-is a feasibility check before choosing a new scaling protocol.
+cannot be mixed with six-minute results. Both smoke and matched matrix runs
+use these settings. Successful one-agent and four-agent smokes in that same
+protocol root qualify the matrix; they are excluded from measured results.
 
 Run manually, sequentially (keep `WORKER_API_KEY` set):
 
@@ -188,10 +193,54 @@ uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort l
 Preparation uses the existing Docker build cache. The smoke can take roughly
 45–55 minutes including initialization and finalization. There is no automatic
 infrastructure retry in diagnostic mode; inspect the receipt before rerunning.
+A later manual invocation may retry an infrastructure failure once; valid losses
+and wins are never retried.
 `--stream` follows live output and prints the board token. Initialization/search
 phase, effective settings, remaining time, and terminal errors appear alongside
 agent output. `--watch` retains its lifecycle-event display. See
 [the implementation notes](STREAMING_PLAN.md) and [live output](../../docs/streaming.md).
+
+With the qualified smokes already under `runs/s3-maze-live`, no new preparation
+is needed. Preview the plan offline, then launch the matrix manually:
+
+```sh
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --plan --minutes 720 --root runs/s3-maze-live
+uv run python experiments/s3-maze/run_local.py --diagnostic --reasoning-effort low --minutes 720 --stream --lines 8 --root runs/s3-maze-live
+```
+
+The matrix runs 15 cells sequentially: solo, independent teams of two/four, and
+cooperative teams of two/four, each on `maze-t01`, `maze-t09`, and `maze-t17`.
+There is one shared endpoint and at most four concurrent agents; cells do not
+overlap. Condition order rotates between trees as in the original matrix.
+Each agent still has 210 moves. Teams therefore receive larger total move and
+inference budgets; cooperation is compared against independent teams of the
+same size. Prompts, task revision, graders and success checks are unchanged.
+
+`--minutes 720` gives a 12-hour **admission budget**, not a forced experiment
+termination. Each remaining cell reserves 48 minutes at admission (15 minutes
+readiness, 30 minutes search, three minutes finalization allowance); actual
+finalization can take longer. Diagnostic mode reserves no separate automatic
+retry window. Early exits or move exhaustion can finish cells sooner. A smaller
+`--minutes` value runs a partial matrix. Rerun the same command/root to resume;
+completed cells are skipped, live/unsettled attempts block admission, and the
+maximum is two attempts per cell. `--plan` lists each cell's resume decision and
+smoke qualification without writing files, probing endpoints, or starting jobs.
+
+After any invocation, score the saved evidence:
+
+```sh
+uv run --with matplotlib python experiments/s3-maze/score.py runs/s3-maze-live
+```
+
+The CSV retains every measured attempt. `summary.json` records the frozen
+protocol, infrastructure failures, and success rates on complete matched trees.
+`scaling_comparisons` compares each larger team with solo;
+`cooperation_comparisons` compares cooperation with independence at size two
+and four. Each lists candidate-only wins, baseline-only wins, joint wins/losses,
+and the paired success-rate difference. Exit-time means are conditional on both
+conditions winning; missing/loss times are never fabricated. A partial tree is
+not included in the paired curve. Three trees form an exploratory pilot, not
+a significance claim; preserve a flat or negative result as readily as a gain.
 
 This also sets Pi’s HTTP idle and SDK request timeouts to 1200 seconds
 (Pi 1.5 defaults its HTTP idle timeout to 300 seconds). It does not change

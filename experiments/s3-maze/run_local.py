@@ -347,6 +347,29 @@ def qualified(root, agents):
     return False
 
 
+def conditions(smoke=False, agents=1):
+    if smoke:
+        return [('maze-t32', 'solo' if agents == 1 else 'cooperative', agents)]
+    return [(tree, mode, n) for i, tree in enumerate(TREES)
+            for mode, n in CONDITIONS[i:] + CONDITIONS[:i]]
+
+
+def schedule(root, cells):
+    """Read-only admission/resume decisions, shared by the offline plan and launcher."""
+    plan = []
+    for tree, mode, n in cells:
+        paths = sorted(root.glob(f'{tree}-{mode}-n{n}-r*/attempt.json'))
+        rows = [json.loads(p.read_text()) for p in paths]
+        action = ('blocked_live_controller' if any(
+            read_current(p.parent / '.legion/current') for p in paths) else
+            'blocked_unsettled_attempt' if any(r['outcome'] == 'running' for r in rows) else
+            'completed' if any(finished(r) for r in rows) else
+            'retry_limit' if len(rows) >= 2 else 'run')
+        plan.append({'tree': tree, 'mode': mode, 'agents': n,
+                     'attempt': len(rows), 'action': action})
+    return plan
+
+
 async def main(args):
     args.watch = args.watch or args.stream
     if args.minutes <= 0:
@@ -354,16 +377,34 @@ async def main(args):
     protocol = dict(DIAGNOSTIC if args.diagnostic else PROTOCOL)
     if args.reasoning_effort is not None:
         protocol['reasoning_effort'] = args.reasoning_effort
-    if args.diagnostic and not (args.smoke or args.plan or args.prepare):
-        raise SystemExit("--diagnostic is limited to --smoke, --plan, or --prepare")
+    root = args.root.resolve()
+    cells = conditions(args.smoke, args.agents)
+    allowance = (protocol['readiness_seconds'] + protocol['search_seconds'] + 180
+                 if args.diagnostic else 600)
+    reserve = 0 if args.diagnostic else 1800
+    path = root / 'protocol.json'
+    canonical = json.loads(json.dumps(protocol))
+    if path.exists() and json.loads(path.read_text()) != canonical:
+        raise SystemExit('Incompatible protocol; use a fresh root')
     if args.plan:
-        print(json.dumps(protocol, indent=2))
+        plan = schedule(root, cells)
+        qualification = {str(n): qualified(root, n) for n in (1, 4)}
+        pending = sum(p['action'] == 'run' for p in plan)
+        print(json.dumps({**protocol, 'execution_plan': {
+            'root': str(root), 'mode': 'smoke' if args.smoke else 'matrix',
+            'prepared': (root / 'prepared.json').exists(),
+            'smokes_qualified': qualification, 'cells': plan, 'pending_cells': pending,
+            'admission_budget_minutes': args.minutes,
+            'allowance_minutes_per_cell': allowance / 60,
+            'retry_reserve_minutes': reserve / 60,
+            'pending_allowance_minutes': pending * allowance / 60,
+            'automatic_infrastructure_retries': not args.diagnostic,
+        }}, indent=2))
         return
     if args.diagnostic:
         print('Diagnostic: 32768 output tokens; 1200s request/idle timeout; '
               f"900s readiness; 1800s search; reasoning={protocol['reasoning_effort']}; "
               'no automatic retry', flush=True)
-    root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (root / '.driver.lock').open('w') as lock:
         try:
@@ -371,7 +412,6 @@ async def main(args):
         except BlockingIOError:
             raise SystemExit('Another driver is using this root') from None
         path = root / 'protocol.json'
-        canonical = json.loads(json.dumps(protocol))
         if path.exists() and json.loads(path.read_text()) != canonical:
             raise SystemExit('Incompatible protocol; use a fresh root')
         save(path, protocol)
@@ -387,36 +427,39 @@ async def main(args):
             raise SystemExit('Run --prepare first')
         if not args.smoke and not all(qualified(root, n) for n in (1, 4)):
             raise SystemExit('Complete --smoke --agents 1 and --smoke --agents 4 first')
-        if args.smoke:
-            cells = [('maze-t32', 'solo' if args.agents == 1 else 'cooperative', args.agents)]
-        else:
-            cells = [(tree, mode, n) for i, tree in enumerate(TREES)
-                     for mode, n in CONDITIONS[i:] + CONDITIONS[:i]]
         pending = []
-        for tree, mode, n in cells:
-            paths = sorted(root.glob(f'{tree}-{mode}-n{n}-r*/attempt.json'))
-            rows = [json.loads(p.read_text()) for p in paths]
-            if any(read_current(p.parent / '.legion/current') for p in paths):
+        for cell in schedule(root, cells):
+            if cell['action'] == 'blocked_live_controller':
                 raise SystemExit('Prior controller still live; stop it before resuming')
-            if any(r['outcome'] == 'running' for r in rows):
+            if cell['action'] == 'blocked_unsettled_attempt':
                 raise SystemExit('Unsettled attempt: inspect its controller before resuming')
-            if any(finished(r) for r in rows) or len(rows) >= 2:
+            if cell['action'] != 'run':
                 continue
-            pending.append((tree, mode, n, len(rows)))
-        allowance = (protocol['readiness_seconds'] + protocol['search_seconds'] + 180
-                     if args.diagnostic else 600)
+            pending.append((cell['tree'], cell['mode'], cell['agents'], cell['attempt']))
+        print(f"{'Smoke' if args.smoke else 'Matrix'}: {len(pending)} pending of {len(cells)} cells; "
+              f"{protocol['search_seconds']}s search per condition; {args.minutes:g} min admission "
+              'budget (cleanup may extend beyond it)', flush=True)
         started = time.monotonic()
         retries = []
+        completed = 0
         for cell in pending:
-            if time.monotonic() + allowance > started + args.minutes * 60 - 1800:
+            if time.monotonic() + allowance > started + args.minutes * 60 - reserve:
+                print('Admission budget exhausted; rerun the same command to resume remaining cells.',
+                      flush=True)
                 break
             row = await attempt(root, *cell, args.watch, protocol, args.stream, args.lines, args.scroll)
+            completed += 1
             if row['outcome'] == 'infrastructure_failure' and cell[-1] == 0 and not args.diagnostic:
                 retries.append((*cell[:-1], 1))
         for cell in retries:
             if time.monotonic() + allowance > started + args.minutes * 60:
                 break
             await attempt(root, *cell, args.watch, protocol, args.stream, args.lines, args.scroll)
+        if not args.smoke:
+            print(f'Matrix invocation finished: {completed} cells attempted; '
+                  f'{len(pending) - completed} deferred by the budget. '
+                  f'Score saved results with: uv run --with matplotlib python {HERE / "score.py"} {root}',
+                  flush=True)
         if args.smoke and not qualified(root, args.agents):
             raise SystemExit('Smoke did not qualify; inspect receipts and logs')
 
@@ -429,7 +472,8 @@ if __name__ == '__main__':
     modes.add_argument('--prepare', action='store_true')
     modes.add_argument('--smoke', action='store_true')
     parser.add_argument('--agents', type=int, choices=(1, 4), default=1)
-    parser.add_argument('--minutes', type=float, default=180)
+    parser.add_argument('--minutes', type=float, default=180,
+                        help='Admission budget; use 720 for the full 30-minute matrix; resume with the same root')
     parser.add_argument('--watch', action='store_true')
     parser.add_argument('--stream', action='store_true', help='Watch recent actions in a rolling terminal view')
     parser.add_argument('--lines', type=int, choices=range(1, 101), metavar='N', default=12,
@@ -439,7 +483,7 @@ if __name__ == '__main__':
                         choices=('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'),
                         help='Pi thinking level; diagnostic defaults to low; use a fresh root when changing it')
     parser.add_argument('--diagnostic', action='store_true',
-                        help='Separate smoke protocol: 32768 output tokens, 30-minute search; no automatic retry')
+                        help='30-minute smoke or matched matrix: 32768 output tokens; no automatic retry')
     try:
         asyncio.run(main(parser.parse_args()))
     except KeyboardInterrupt:
