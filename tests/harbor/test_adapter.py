@@ -68,6 +68,7 @@ class Fakes:
         self.route_gate = None  # set: `ip route` (a Trial network's first command) waits for it
         self.steps = False  # True: the verifier's files land as a multi-step Trial's
         self.compose = True  # the environment's Harbor docker_compose capability (sidecars)
+        self.live = False  # tiny streamed runs exercise the real Node relay at this boundary
 
     def gate(self, n):
         return self.gates.setdefault(n, asyncio.Event())
@@ -137,6 +138,8 @@ class FakeEnv:
             return ExecResult(return_code=0)
         if cleared := re.search(r"rm -f (/logs/agent/\S+)", command):  # the last call's output
             self._remote(cleared[1]).unlink(missing_ok=True)
+        if command == 'rm -rf /logs/agent/.live':
+            shutil.rmtree(self.logs_dir / '.live', ignore_errors=True)
         if "CODEX_RUNTIME_ID" in command:  # Codex asks the agent's uid and gid
             return ExecResult(return_code=0, stdout="CODEX_RUNTIME_ID 0 0\n")
         harness = next((h for h, call in NATIVE.items() if call in command), None)
@@ -149,6 +152,24 @@ class FakeEnv:
         prompt = (next(v for k, v in env.items() if k.startswith("CLAUDE_CODE_INSTRUCTION_"))
                   if harness == "claude-code" else words[words.index("2>&1") - 1])
         f.prompts.append(prompt)
+        if f.live:
+            from legion.harbor.harnesses.pi_live import relay_command  # optional Node fake
+
+            process = await asyncio.create_subprocess_exec(
+                *shlex.split(relay_command(self.logs_dir / '.live')),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL)
+            events = [
+                {'type': 'message_update', 'assistantMessageEvent': {
+                    'type': 'thinking_delta', 'contentIndex': 0, 'delta': 'thinking'}},
+                {'type': 'message_update', 'assistantMessageEvent': {
+                    'type': 'text_delta', 'contentIndex': 1, 'delta': 'partial reply'}},
+                {'type': 'tool_execution_start', 'toolName': 'bash',
+                    'toolCallId': 'tool', 'args': {'command': 'ls'}},
+                {'type': 'tool_execution_end', 'toolCallId': 'tool',
+                    'result': {'content': [{'type': 'text', 'text': 'files'}]}},
+            ]
+            await process.communicate(('\n'.join(map(json.dumps, events)) + '\n').encode())
+            assert process.returncode == 0
         if n in f.hold or prompt.endswith("[hold]"):  # [hold]: a tiny run's long turn
             await f.gate(n).wait()
         if self.killed:
@@ -674,7 +695,8 @@ async def test_a_failed_first_turn_sends_the_task_again_only_without_tokens(
     await a.send("a")
     ended = (await read(events, "turn_ended"))[-1]
     assert ended.status == "error"
-    assert ended.data == ({} if failure == "exit" else {"reason": "model_transport"})
+    assert ended.data.get('reason') == (None if failure == 'exit' else 'model_transport')
+    assert ended.data['failure_at'] == ended.data['observed_end_at'] > 0
     await a.send("b")
     await read(events, "turn_ended")
     assert ("TASK" in fakes.pi[1]) is again and ("--continue" in fakes.pi[1]) is not again
@@ -686,7 +708,8 @@ async def test_three_failed_turns_end_the_trial(fakes, tmp_path):
     fakes.fail = lambda n: "exit" if n <= 3 else None
     for prompt in "abc":
         await a.send(prompt)
-        await read(events, "turn_ended")
+        ended = (await read(events, "turn_ended"))[-1]
+        assert ended.data['failure_at'] == ended.data['observed_end_at'] > 0
     evs = await read(events, "exited")
     assert [e.kind for e in evs] == ["error", "exited"] and "3 failed turns" in evs[0].error
     await asyncio.wait_for(asyncio.shield(a._run), 5)

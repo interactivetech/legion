@@ -297,6 +297,10 @@ bucket holds the same stream that `/agents/{name}/events` serves.
 
 ### Usage and cost
 
+Live Pi deltas use a separate bounded transient channel ([streaming](streaming.md)).
+They never enter the durable event stream or usage accounting. Operator viewers
+subscribe with a renewable lease; worker publication checks ownership and incarnation.
+
 Tokens per model per turn come from the events; the controller prices each heartbeat's new
 tokens with the pinned price (or its price table), so a price change applies from then on and
 does not reprice history.

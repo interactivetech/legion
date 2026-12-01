@@ -33,6 +33,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 from harbor.agents.installed.claude_code import ClaudeCode
@@ -45,6 +46,7 @@ from legion.worker.adapters.base import AdapterEvent, pi_tokens, transient_error
 from legion.world.protocol import TOKEN_HEADER
 
 from .harnesses.pi import terminal_pi_error
+from .harnesses.pi_live import read_spool, relay_command, remote_read_command
 from .results import safe_error
 
 PROBE = 60  # seconds between idle probes (`exec true`); also hf-sandbox activity
@@ -96,6 +98,7 @@ class Channel:
     max_output_tokens: int | None = None
     headers: dict[str, str] = field(default_factory=dict)
     metered: bool = False  # the gateway counts each call (resources.gateway): no turn usage
+    live: Callable[[str, dict], None] | None = None
 
 
 def _events(path):
@@ -325,6 +328,7 @@ class TurnServer:
             except Exception as exc:
                 error = safe_error(exc)  # Harbor's: the command (with the prompt), then output
                 error = error if len(error) <= 500 else f"{error[:60]} ... {error[-400:]}"
+            observed_end = datetime.now(UTC).timestamp()
             try:
                 if cleared:
                     await self._pull(environment, output)
@@ -348,6 +352,10 @@ class TurnServer:
                 data = {"reason": "model_transport"} if transient else {}
             else:
                 status, data = "completed", {"reason": "max_turns"} if capped else {}
+            if status in ('error', 'interrupted'):
+                data['observed_end_at'] = observed_end
+                if status == 'error':
+                    data['failure_at'] = observed_end
             ended = AdapterEvent("turn_ended", status=status, data=data,
                                  error=error if status == "error" else None)
             ch.emit(ended)
@@ -432,6 +440,75 @@ class LegionPi(TurnServer, Pi):
     SESSIONS = Pi._SESSIONS_DIRECTORY
     OUTPUT = Pi._OUTPUT_FILENAME
     PROCESS = "pi --print"
+
+    async def exec_as_agent(self, environment, command, **kwargs):
+        ch = getattr(self, 'channel', None)
+        marker = '| grep -v \'"type":"message_update"\''
+        if ch is None or ch.live is None or 'pi --print --mode json' not in command:
+            return await super().exec_as_agent(environment, command, **kwargs)
+        if marker not in command:
+            ch.live('error', {'text': 'unsupported Harbor Pi launcher; restart with pinned Harbor'})
+            return await super().exec_as_agent(environment, command, **kwargs)
+        directory = self.environment_logs_dir / '.live'
+        local = self.logs_dir / '.live'
+        try:
+            result = await asyncio.wait_for(super().exec_as_agent(
+                environment, f'rm -rf {shlex.quote(str(directory))}', timeout_sec=10), 15)
+            if result.return_code:
+                raise RuntimeError('could not clear live spool')
+        except Exception as exc:
+            ch.live('error', {'text': f'live relay unavailable: {safe_error(exc)[:300]}'})
+            return await super().exec_as_agent(environment, command, **kwargs)
+        command = command.replace(marker, f'| {relay_command(directory)} {marker}', 1)
+        done = asyncio.Event()
+
+        async def reader():
+            after = 0
+            try:
+                while True:
+                    if environment.is_path_mounted(self.environment_logs_dir, self.logs_dir):
+                        batch = await asyncio.to_thread(read_spool, local, after)
+                    else:
+                        result = await asyncio.wait_for(super(LegionPi, self).exec_as_agent(
+                            environment, remote_read_command(directory, after), timeout_sec=10), 15)
+                        if result.return_code:
+                            raise RuntimeError('live spool read failed')
+                        batch = json.loads(result.stdout)
+                    if batch['gap']:
+                        ch.live('gap', {'text': 'Pi live spool rolled over'})
+                    for row in batch['records']:
+                        ch.live(row['kind'], row['payload'])
+                        after = row['seq']
+                    if done.is_set() and not batch['records']:
+                        if not after:
+                            ch.live('error', {'text': 'Pi live relay produced no records'})
+                        return
+                    if not done.is_set():
+                        await asyncio.sleep(0.25)
+            except Exception as exc:
+                ch.live('error', {'text': f'live reader failed: {safe_error(exc)[:300]}'})
+
+        task = asyncio.create_task(reader())
+        try:
+            return await super().exec_as_agent(environment, command, **kwargs)
+        finally:
+            done.set()
+            try:
+                await asyncio.wait_for(task, 20)
+            except TimeoutError:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                ch.live('error', {'text': 'live reader did not drain before timeout'})
+            except asyncio.CancelledError:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+                raise
+            finally:
+                with suppress(Exception):
+                    await asyncio.wait_for(super().exec_as_agent(
+                        environment, f'rm -rf {shlex.quote(str(directory))}', timeout_sec=10), 15)
 
     def read_turn(self, path):
         return *read_turn(path), terminal_pi_error(path, self.channel.max_turns), False

@@ -19,6 +19,7 @@ from legion import ops, results, rundir
 from legion import status as legion_status
 from legion.client import Client, ClientError
 from legion.harbor.results import safe_error
+from legion.live_view import follow as follow_live
 from legion.models import SwarmSpec
 from legion.ops import SpecError, check_spec, read_spec, source_header
 from legion.specrender import at_ref
@@ -589,6 +590,8 @@ def status(
                               "arrived (600 s at most); the last line on stderr is the next "
                               "--after."),
     watch: bool = typer.Option(False, "--watch", help="Reprint every 10 s."),
+    stream: bool = typer.Option(False, '--stream', help='Follow live Pi output; Ctrl-C detaches.'),
+    no_reasoning: bool = typer.Option(False, '--no-reasoning', help='Hide streamed reasoning.'),
     as_json: bool = typer.Option(False, "--json", help="Everything, as JSON."),
 ) -> None:
     """The operator view of a swarm (docs/health.md): a verdict line first (ok, degraded,
@@ -596,6 +599,23 @@ def status(
     loops, ramps and alerts. A filter lists agents; --events prints the event stream. Inside
     an agent: your own status, or with --parent your children."""
     api = _api()
+    if stream:
+        if events:
+            _fail(['--stream cannot be combined with --events'])
+        name = swarm or agent
+        if not name:
+            _fail(['--stream needs a swarm or agent'])
+        selected = [agent] if agent else None
+        if not api.is_swarm(name):
+            selected = [agent or name]
+            name = api.agent(agent or name)['swarm']
+        if type_ or state or parent:
+            selected = [a['name'] for a in api.agents(name, type=type_, state=state, parent=parent)
+                        if selected is None or a['name'] in selected]
+            if not selected:
+                _fail(['no agents match stream filters'])
+        follow_live(api, name, selected, not no_reasoning, as_json)
+        return
     if events:
         _print_events(api, agent or swarm or os.environ.get("LEGION_AGENT", ""), only, after,
                       follow, wait, as_json)

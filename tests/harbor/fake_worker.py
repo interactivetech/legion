@@ -33,6 +33,8 @@ def fake_harbor():
     from legion.controller import inference
     from tests import fake_models
 
-    install(setattr).reward = float(os.environ.get("TINY_FAKE_REWARD", "1"))
+    shared = install(setattr)
+    shared.reward = float(os.environ.get("TINY_FAKE_REWARD", "1"))
+    shared.live = os.environ.get('TINY_LIVE') == '1'
     sources.download_task, sources.resolve_task = download, resolve
     inference.TRANSPORT = fake_models.transport()  # the controller's GET /models

@@ -32,6 +32,7 @@ from legion.controller.comms import resolve as comms_resolve
 from legion.controller.health import Health
 from legion.controller.inference import InferenceError
 from legion.controller.inference import check as inference_check
+from legion.controller.live_output import add_live_routes
 from legion.controller.loop import LoopEngine, loop_status, swarm_stream
 from legion.controller.preflight import run_preflight
 from legion.controller.reconcile import agent_state, harbor_roster, record_heartbeat, worker_state
@@ -1729,6 +1730,7 @@ def create_app(
 
     add_world_admin_routes(api, store, token, secret_source, world_transport, clock)
     add_pause_routes(api, loops)
+    add_live_routes(api, store, now=lambda: clock().timestamp())
     app.include_router(api)
     return app
 

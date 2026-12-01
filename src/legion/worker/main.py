@@ -74,6 +74,7 @@ from legion.secrets_file import load as load_secrets
 from legion.secrets_file import secret_env
 from legion.worker import sync as sync_mod
 from legion.worker.adapters.base import AdapterEvent, HarnessAdapter
+from legion.worker.adapters.harbor import HarborAdapter
 from legion.worker.agents import AgentRuntime
 from legion.worker.cgroup import TMPFS_TYPES, CgroupMem, MemThresholds, fs_type
 from legion.worker.events import Outbox, parse_iso, utcnow
@@ -592,6 +593,8 @@ class Worker:
                               sync=self.sync, working_count=self.working_count)
             self._set_lineage(rt, cmd)
             self.agents[cmd.agent] = rt
+            if isinstance(rt.adapter, HarborAdapter):
+                rt.adapter.live_turn = lambda: rt.turn_id
             self.record.write([cmd.agent])
             self.spec_rev = type_spec_rev(cmd.spec)
             self.drain_window = parse_duration(cmd.spec.drain_window)
@@ -1019,9 +1022,61 @@ class Worker:
         await self._stop_all("abandoned")
         self._drained.set()
 
+    async def live_loop(self) -> None:
+        """Best-effort live delivery has its own task, cursors and request budget."""
+        cursors, epoch, subscriptions = {}, None, []
+        poll_at = 0
+        while True:
+            try:
+                if not any(isinstance(rt.adapter, HarborAdapter) and rt.adapter.live_supported
+                           for rt in self.agents.values()):
+                    await asyncio.sleep(0.25)
+                    continue
+                path = f'/workers/{self.cfg.worker_id}/live'
+                if time.monotonic() >= poll_at:
+                    response = await self.client._send(
+                        'GET', path + '/subscriptions', budget=0,
+                        params=self.client.params, timeout=5)
+                    body = response.json()
+                    if body['epoch'] != epoch:
+                        cursors.clear()
+                    epoch, subscriptions = body['epoch'], body['subscriptions']
+                    poll_at = time.monotonic() + 2
+                for name, rt in list(self.agents.items()):
+                    selected = [s for s in subscriptions if not s['agents'] or name in s['agents']]
+                    if not selected:
+                        continue
+                    adapter = rt.adapter
+                    if not isinstance(adapter, HarborAdapter):
+                        continue
+                    key = (name, adapter.live.epoch)
+                    if key not in cursors:
+                        adapter._live('notice', {'text': 'waiting for live output; existing Trials '
+                                      'need the instrumented worker to stream'})
+                    page = adapter.live.read(cursors.get(key, 0))
+                    rows = page['records']
+                    if page['gap'] and rows:
+                        rows = [{**rows[0], 'seq': rows[0]['seq'] - 1, 'kind': 'gap',
+                                 'payload': {'text': 'worker live buffer rolled over'}}, *rows]
+                    if not rows:
+                        continue
+                    response = await self.client._send(
+                        'POST', path + '/output', budget=0, params=self.client.params,
+                        json={'epoch': epoch, 'records': rows}, timeout=5)
+                    if response.json().get('ok'):
+                        cursors[key] = page['next']
+                for key in list(cursors):
+                    if key[0] not in self.agents:
+                        del cursors[key]
+            except Exception as exc:  # noqa: BLE001 - live output never fails agent turns
+                log.debug('live delivery unavailable: %s', exc)
+                poll_at = 0
+                await asyncio.sleep(2)
+            await asyncio.sleep(0.25)
+
     async def run(self) -> int:
         loops = [self.poll_loop(), self.heartbeat_loop(), self.flush_loop(), self.sync_loop(),
-                 self.deadline_loop(), self.parent_loop(), self.memory_loop()]
+                 self.deadline_loop(), self.parent_loop(), self.memory_loop(), self.live_loop()]
         tasks = [asyncio.create_task(c) for c in loops]
         loop = asyncio.get_running_loop()
         # compute local: SIGTERM is the local run stopping (terminate). Elsewhere SIGTERM and

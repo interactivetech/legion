@@ -47,6 +47,7 @@ from typing import Any
 
 from legion.models import DEAD_AFTER, HEARTBEAT_INTERVAL, TypeSpec, parse_duration
 from legion.secrets_file import exposed
+from legion.streaming import LiveBuffer
 from legion.worker.adapters.base import AdapterEvent, EventQueue, ResumeError
 from legion.worker.harbor import TRIAL_RESULTS, keep_results, results_dir
 
@@ -67,6 +68,9 @@ class HarborAdapter:
     def __init__(self, workdir: Path, name: str, spec: TypeSpec, *, resources: Any = None,
                  bundle: Any = None, host: Any = None) -> None:
         self.workdir, self.agent, self.spec = Path(workdir), name, spec
+        self.live = LiveBuffer()
+        self.live_supported = False
+        self.live_turn = lambda: None
         self.root = self.workdir.parent / "_harbor" / name  # trials/<name>-tN, state/sources
         self.home = self.root / "pi"
         self.session_dir = self.root  # what purge() deletes for an ephemeral agent
@@ -238,7 +242,14 @@ class HarborAdapter:
 
     # ------------------------------------------------------------------ Trials
     def _emit(self, ev: AdapterEvent) -> None:
+        if ev.kind in ('turn_started', 'turn_ended', 'error', 'exited'):
+            self._live(ev.kind, {**ev.data, 'status': ev.status, 'error': ev.error})
         self._queue.put(ev)  # between bursts it waits for the next one (a failure, usage)
+
+    def _live(self, kind, payload):
+        self.live.append(kind, payload, agent=self.agent,
+                         trial=self.trial.config.trial_name if self.trial else None,
+                         turn=self.live_turn())
 
     def _exit(self) -> None:
         if self._open:
@@ -411,6 +422,10 @@ class HarborAdapter:
                               model=self.spec.harness_model, trial_seconds=trial_seconds,
                               max_turns=config.limits.agent_max_turns, restore=restore,
                               metered=gateway is not None)
+            self.live_supported = config.harness == 'pi' and config.environment.backend in (
+                'docker', 'podman')
+            if self.live_supported:
+                channel.live = self._live
             self._endpoint(channel, tc.agent.base_url)
             trial.agent.channel = channel
             self.trial = trial

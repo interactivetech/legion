@@ -201,6 +201,16 @@ class Client:
         r = self._send("GET", path)
         return r.json() if r.status_code == 200 else None
 
+    def live_subscribe(self, swarm: str, agents: list[str] | None = None) -> dict:
+        return self._call('POST', f'/swarms/{swarm}/live/subscriptions', json={'agents': agents})
+
+    def live_poll(self, swarm: str, subscription: str, after=0, epoch=None, wait=15) -> dict:
+        return self._call('GET', f'/swarms/{swarm}/live/subscriptions/{subscription}',
+                          params={'after': after, 'epoch': epoch or '', 'wait': wait}, timeout=25)
+
+    def live_detach(self, swarm: str, subscription: str) -> dict:
+        return self._call('DELETE', f'/swarms/{swarm}/live/subscriptions/{subscription}', timeout=5)
+
     def _send(self, method: str, path: str, **kw) -> httpx.Response:
         """One request (retried); no answer at all raises `ClientError(unreachable(...))`."""
         with connect(self.env) as c:
