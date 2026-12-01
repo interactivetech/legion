@@ -1,0 +1,38 @@
+name: ${RUN_NAME:-maze-local}
+compute: local
+model: qwen3.8-27b
+naming: consecutive-id
+inference:
+  urls: [http://100.36.106.121:8001/v1]
+  api_key_env: WORKER_API_KEY
+  context_window: 262144
+  max_working: 4
+task:
+  repo: https://huggingface.co/datasets/HuggingFaceSwarms/s3-maze
+  revision: 0dfa43b3a7e996f3abdf6fa9286d900dfd128998
+  selector: ${TREE:-maze-t32}
+agents:
+  count: ${N:-1}
+team_file: local-team.md
+stop_on_success: true
+success_check:
+  service: maze
+  command: python3 -I -S /app/success.py
+resources: {}
+tools: []
+environment:
+  backend: docker
+workers:
+  agents_per_worker: 4
+  max_working_per_worker: 4
+  turn_timeout: 540s
+loop:
+  resume_prompt: ""
+  prompt: Initialize only. Read the task, inspect your current room without moving, then end your turn. Do not explore or post yet; wait for the search prompt.
+  every: 24h
+  while:
+    until: 30m
+    max_rounds: 100
+limits:
+  run_timeout_seconds: 2400
+  agent_max_turns: 150

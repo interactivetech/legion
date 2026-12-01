@@ -1,0 +1,132 @@
+# s3-maze: local scaling and cooperation pilot
+
+The original `spec.yaml` is the Slurm recipe. `local.yaml` and `run_local.py`
+add a local Docker pilot without modifying the maze tasks or shared Legion models.
+All agents use `qwen3.8-27b` at `http://100.36.106.121:8001/v1` with
+`WORKER_API_KEY`. There is no model operator. The human launches every command.
+
+## Protocol
+
+Pin: `HuggingFaceSwarms/s3-maze` at
+`0dfa43b3a7e996f3abdf6fa9286d900dfd128998`.
+Measured trees: `maze-t01`, `maze-t09`, `maze-t17`. Smoke: `maze-t32` only.
+
+Each measured tree has five conditions: solo; independent teams of two and four;
+and communicating teams of two and four. That is 15 conditions. One worker
+hosts the whole team. Independent runs have no board resource, tools, or token.
+Cooperative runs use one shared local board through mounted socket proxies.
+Both modes allow agent-written scripts, local random tie-breaking, visited-room
+tracking, and batching of observed moves. No hidden tree, oracle path, grader
+files, or prewritten search algorithm is given to measured agents.
+
+The dataset enforces 210 accepted moves per agent. Each run initializes all
+Trials using a no-movement prompt. Only after every agent is idle with that turn
+completed does the driver dispatch search prompts and start the six-minute clock.
+Any observed move before the barrier invalidates the attempt. There are 150
+model calls per turn, no SmallMath output-token loop threshold, and a 420-second
+search-turn safety timeout, longer than the search deadline. The keepalive loop
+never sends another automatic prompt during the experiment. Arrival is checked
+in the maze service; the first exit ends the search.
+
+The three-hour admission budget reserves 30 minutes for one infrastructure retry
+per condition. Conditions rotate between trees. Ten minutes is the admission
+allowance per attempt, not a guaranteed runtime: setup, draining and separate
+verifier containers can take longer. Cleanup is allowed to finish beyond the
+admission deadline. Check smoke durations before committing to the matrix. A
+partial matrix is preserved and can be resumed manually with the same root.
+
+## Manual setup and launch
+
+Python 3.12+, uv, Docker Compose, and connectivity to the endpoint from task
+containers are required. Dependencies are the existing Legion dependencies.
+An optional HF read token may be needed for task access in your account.
+
+```sh
+uv sync --all-extras
+export WORKER_API_KEY='<port 8001 key>'
+uv run python experiments/s3-maze/run_local.py --plan --root runs/s3-maze-local
+uv run python experiments/s3-maze/run_local.py --prepare --root runs/s3-maze-local
+```
+
+`--plan` is offline and starts nothing. `--prepare` is a user-launched operation:
+it downloads the pinned snapshot, runs the dataset's no-container checks, builds
+all four task compose images and their verifier images, and records preparation
+only after success. Cold preparation is outside the measured session budget.
+The task grader's oracle and negative checks belong to this preparation step;
+no oracle evidence or path is copied into measured agent containers.
+
+Run these sequentially; smoke losses can qualify, but infrastructure failures
+cannot. The cooperative smoke needs posts from at least two distinct senders.
+
+```sh
+uv run python experiments/s3-maze/run_local.py --smoke --agents 1 --watch --root runs/s3-maze-local
+uv run python experiments/s3-maze/run_local.py --smoke --agents 4 --watch --root runs/s3-maze-local
+uv run python experiments/s3-maze/run_local.py --minutes 180 --watch --root runs/s3-maze-local
+```
+
+The final command is the single-command kickoff/watch interface. It requires
+both smoke checks first. `--watch` prints the cooperative board URL and operator
+token, streams all agents, and switches conditions automatically. Treat printed
+tokens and terminal recordings as private. Independent runs explicitly say the
+board is disabled. A browser on a different machine needs an SSH port forward to
+the printed localhost port. The board closes at the end of each run; its export
+remains under that attempt's `board/export/`.
+
+## Results
+
+```sh
+uv run --with matplotlib python experiments/s3-maze/score.py runs/s3-maze-local
+```
+
+Outputs are `scores.csv`, `summary.json`, `success.png`, and `success.svg`.
+The figure is written only when at least one measured tree has valid outcomes in
+all five conditions. The table preserves every attempt, including failures and
+retries. Smokes are excluded. With only three trees, success fractions are coarse;
+this pilot is not evidence of statistical significance.
+
+- **Win:** a native verifier awards 1 and the service records arrival within the
+  six-minute search window. A model assertion or controller notification is insufficient.
+  Deliberate stopping of peers does not erase the winning evidence.
+- **Loss:** all service evidence is present, no in-window exit exists, and native
+  grading completed normally (including move exhaustion).
+- **Deadline loss:** healthy searching reached its declared time limit and all
+  service evidence was collected. An exit reached during later draining does not win.
+- **Infrastructure failure:** setup/readiness failed, service evidence is missing,
+  an agent crashed, or the final model response indicates an endpoint failure.
+  These do not silently become search losses. Endpoint/provider errors remain in
+  evidence even if another agent wins.
+
+Move counts and room overlap use accepted moves within the search window; the
+start room is excluded from room coverage. Shared corridors create unavoidable
+overlap, so overlap alone is not proof of poor cooperation. Exit times are measured
+from dispatch, not image construction; losses have no fabricated exit time.
+Token counts come from public assistant usage events and include initialization.
+Native records remain in `evidence.json` and the original local bundle. A valid
+win can end peers before they consume their budgets; an unsuccessful smoke needs
+observed moves from every agent. Smoke success checks plumbing, not an expected
+success rate on the measured trees.
+
+## Resume and failure handling
+
+The result root is locked against concurrent drivers. A frozen `protocol.json`
+prevents mixing task revisions, search deadlines and condition matrices. An
+unfinished receipt or a still-live prior controller blocks resume. Do not delete
+live attempt directories or stop unrelated containers.
+
+Inspect the attempt's `driver.log`, `watch.log`, `phase.json`, `status.json`, and
+`attempt.json`. For a controller that needs manual shutdown:
+
+```sh
+LEGION_CURRENT=/absolute/attempt/.legion/current uv run legion stop <swarm> --delete --yes
+```
+
+Confirm shutdown and retain logs before changing an interrupted `running` receipt
+to `infrastructure_failure`. Rerun the matrix command with the same root to skip
+valid conditions and retry eligible failures once. Never retry a valid losing
+search to select a favorable result. Smoke failures return nonzero so shell `&&`
+chains stop before the matrix.
+
+The dataset's ideal-search analysis motivates this task; it does not predict
+these agents' performance. Larger teams receive more total moves and inference.
+Compare independent and communicating teams at the same size to attribute gains
+to cooperation. Do not require an upward curve as an acceptance criterion.

@@ -12,7 +12,7 @@ needs, what it costs and how to launch it.
 - [programbench](programbench/README.md): two agents implement csview and exchange source through a private HF dataset.
 - [pybot](pybot/README.md): a swarm in ten lanes builds a Python chatbot through pull requests, on HF Jobs.
 - [s3-aggregation](s3-aggregation/spec.yaml): agents each hold a private number and list the team's numbers in order ([docs](../docs/tasks.md#s3-aggregation)).
-- [s3-maze](s3-maze/spec.yaml): agents search their own copies of one tree of rooms for its exit ([docs](../docs/tasks.md#s3-maze)).
+- [s3-maze](s3-maze/README.md): agents search their own copies of a maze; includes a local solo/independent/cooperative scaling pilot and the original Slurm spec.
 
 ## What goes in a folder
 

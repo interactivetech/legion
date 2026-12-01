@@ -1,0 +1,322 @@
+"""Manual local maze pilot: preparation, smoke checks, then matched search conditions."""
+import argparse
+import asyncio
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import yaml
+from huggingface_hub import snapshot_download
+from maze_analysis import analyze, finished, smoke_ok
+from msgboard.client import BoardError
+
+from legion.client import Client, ClientError
+from legion.current import read_current
+from legion.harbor.builtin.resources.message_board import Resource
+from legion.harbor.spec import Spec
+
+HERE = Path(__file__).resolve().parent
+REPO = 'HuggingFaceSwarms/s3-maze'
+REV = '0dfa43b3a7e996f3abdf6fa9286d900dfd128998'
+TREES = ['maze-t01', 'maze-t09', 'maze-t17']
+CONDITIONS = [('solo', 1), ('independent', 2), ('independent', 4),
+              ('cooperative', 2), ('cooperative', 4)]
+PROTOCOL = {'version': 1, 'repo': REPO, 'revision': REV, 'trees': TREES,
+            'conditions': CONDITIONS, 'search_seconds': 360, 'moves_per_agent': 210,
+            'model': 'qwen3.8-27b', 'endpoint': 'http://100.36.106.121:8001/v1',
+            'readiness_seconds': 180, 'search_turn_seconds': 420, 'model_calls_per_turn': 150}
+SEARCH = ('Start searching now. Explore until the exit or your move budget is exhausted. '
+          'Use scripts if helpful. Do not wait for more prompts. End your turn when done.')
+
+
+def save(path, data):
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(data, indent=2) + '\n')
+    temporary.replace(path)
+
+
+def command(folder, env, *args, timeout=120):
+    with (folder / 'driver.log').open('ab') as log:
+        subprocess.run([sys.executable, '-m', 'legion.cli', *args], cwd=folder, env=env,
+                       stdout=log, stderr=log, timeout=timeout, check=True)
+
+
+def configuration(tree, agents, cooperative, board_url='http://127.0.0.1:1'):
+    env = {'TREE': tree, 'N': str(agents)}
+    spec = Spec.load(HERE / 'local.yaml', env=env)
+    data = spec.model_dump(mode='json')
+    text = (HERE / 'local-team.md').read_text()
+    if cooperative:
+        text += '\n' + (HERE / 'local-cooperation.md').read_text()
+        data['resources'] = {'message_board': {
+            'url': board_url, 'token_env': 'MSGBOARD_OPERATOR_TOKEN',
+            'channels': ['general'], 'wake': [],
+            'rules': {'max_len': 1500, 'min_post_gap': '2s', 'max_posts': 100,
+                      'max_channels': 1}}}
+        data['tools'] = ['message_board.post', 'message_board.read']
+    else:
+        text += '\nSearch independently. No board or other communication service is available.\n'
+    data['team_file'] = 'team.md'
+    return data, text
+
+
+def call_status(client, swarm):
+    return client.swarm(swarm)['status']
+
+
+def search(folder, env, swarm, agents, watch, stop):
+    watcher = None
+    log = None
+    client = None
+    phase = 'setup'
+    deadline_hit = False
+    search_started = None
+    try:
+        command(folder, env, 'launch', str(folder / 'spec.yaml'), '--strict')
+        info = read_current(folder / '.legion/current')
+        if not info:
+            raise RuntimeError('Controller discovery failed')
+        connection = dict(env, LEGION_URL=info['url'], LEGION_TOKEN=info['token'])
+        client = Client(connection)
+        if watch:
+            log = (folder / 'watch.log').open('ab')
+            watcher = subprocess.Popen(
+                [sys.executable, '-m', 'legion.cli', 'status', swarm, '--events', '--follow'],
+                cwd=folder, env=dict(connection, PYTHONUNBUFFERED='1'), stderr=log)
+        setup_end = time.monotonic() + 180
+        while time.monotonic() < setup_end:
+            if stop.is_set():
+                raise RuntimeError('Operator interrupted setup')
+            rows = client.agents(swarm)
+            if any(a['state'] in ('dead', 'stuck') for a in rows):
+                raise RuntimeError('Agent failed during readiness')
+            if len(rows) == agents and all(a['state'] == 'idle' and a['turns'] >= 1 for a in rows):
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('Readiness deadline exceeded')
+        phase = 'search'
+        search_started = time.time()
+        save(folder / 'phase.json', {'phase': phase, 'search_started_at': search_started})
+        client.prompt_type(swarm, 'agent', SEARCH, timeout='420s')
+        end = time.monotonic() + 360
+        while time.monotonic() < end:
+            if stop.is_set():
+                break
+            bundles = list((folder / '.legion').glob('*/run.json'))
+            if bundles:
+                break
+            status = call_status(client, swarm)
+            save(folder / 'status.json', status)
+            if status.get('success'):
+                break
+            rows = client.agents(swarm)
+            if any(a['state'] in ('stuck', 'dead', 'unknown') for a in rows):
+                raise RuntimeError('Agent or endpoint failed during search')
+            if all(a['state'] == 'idle' and a['turns'] >= 2 for a in rows):
+                break
+            time.sleep(1)
+        else:
+            deadline_hit = True
+    finally:
+        current = read_current(folder / '.legion/current')
+        if current and not list((folder / '.legion').glob('*/run.json')):
+            connection = dict(env, LEGION_URL=current['url'], LEGION_TOKEN=current['token'])
+            try:
+                command(folder, connection, 'stop', swarm, '--delete', '--yes', timeout=420)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if (read_current(folder / '.legion/current')
+                        and not list((folder / '.legion').glob('*/run.json'))):
+                    raise
+        if watcher is not None and watcher.poll() is None:
+            watcher.terminate()
+            try:
+                watcher.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                watcher.kill()
+                watcher.wait()
+        if log:
+            log.close()
+    end = time.monotonic() + 120
+    while time.monotonic() < end:
+        bundles = list((folder / '.legion').glob('*/run.json'))
+        if bundles:
+            return bundles[0].parent, deadline_hit, search_started
+        time.sleep(1)
+    raise RuntimeError(f'Missing bundle after {phase}')
+
+
+async def attempt(root, tree, mode, agents, number, watch):
+    folder = root / f'{tree}-{mode}-n{agents}-r{number}'
+    folder.mkdir(mode=0o700)
+    board = None
+    work = None
+    stop = threading.Event()
+    data = {'tree': tree, 'mode': mode, 'agents': agents, 'attempt': number,
+            'outcome': 'running', 'started_at': time.time()}
+    save(folder / 'attempt.json', data)
+    try:
+        env = {k: v for k, v in os.environ.items() if not k.startswith('LEGION_')}
+        if mode == 'cooperative':
+            board_dir = folder / 'board'
+            board_dir.mkdir()
+            board = Resource({}, state_dir=board_dir, agents=[], secrets=[])
+            await board.start()
+            env['MSGBOARD_OPERATOR_TOKEN'] = board.operator_token
+            if watch:
+                print(f'Board URL: {board.url}\nBoard token: {board.operator_token}', flush=True)
+        elif watch:
+            print('Independent search: board disabled', flush=True)
+        spec, team = configuration(tree, agents, mode == 'cooperative', board.url if board else '')
+        swarm = f'maze-{tree}-{mode}-n{agents}-r{number}'
+        spec['name'] = swarm
+        (folder / 'team.md').write_text(team)
+        (folder / 'spec.yaml').write_text(yaml.safe_dump(spec, sort_keys=False, default_flow_style=False))
+        Spec.load(folder / 'spec.yaml')
+        work = asyncio.create_task(asyncio.to_thread(search, folder, env, swarm, agents, watch, stop))
+        bundle, deadline, started = await asyncio.shield(work)
+        evidence = analyze(bundle, started)
+        save(folder / 'evidence.json', evidence)
+        valid = all(a['evidence'] for a in evidence['agents'])
+        outcome = 'win' if evidence['winners'] else (
+            'deadline_loss' if (deadline or evidence['late_winners']) and valid else
+            'loss' if valid and evidence['native_outcome'] == 'completed' else 'infrastructure_failure')
+        if evidence['early_moves'] or (evidence['provider_errors'] and not evidence['winners']):
+            outcome = 'infrastructure_failure'
+        data.update(outcome=outcome, bundle=str(bundle), search_started_at=started)
+    except asyncio.CancelledError:
+        stop.set()
+        if work is not None:
+            try:
+                await work
+            except (OSError, RuntimeError, ValueError, ClientError, subprocess.SubprocessError):
+                pass  # Search cleanup ran before the board is stopped below.
+        data.update(outcome='infrastructure_failure', error='Operator interrupted run')
+        raise
+    except (OSError, RuntimeError, ValueError, ClientError, BoardError, subprocess.SubprocessError) as exc:
+        data.update(outcome='infrastructure_failure', error=f'{type(exc).__name__}: {exc}')
+    finally:
+        try:
+            if board:
+                try:
+                    export = folder / 'board/export'
+                    export.mkdir()
+                    await board.export(export)
+                finally:
+                    await board.stop()
+        except (OSError, RuntimeError, ValueError, BoardError) as exc:
+            data.update(outcome='infrastructure_failure', error=f'Board export: {exc}')
+        finally:
+            data['duration_s'] = time.time() - data['started_at']
+            save(folder / 'attempt.json', data)
+    if read_current(folder / '.legion/current'):
+        raise SystemExit(f'Controller still live in {folder}; stop it manually before resuming')
+    print(f'{tree} {mode} n={agents}: {data["outcome"]}', flush=True)
+    return data
+
+
+def prepare(root):
+    snapshot = Path(snapshot_download(REPO, repo_type='dataset', revision=REV))
+    subprocess.run([sys.executable, str(snapshot / 'check.py'), '--env', 'none'],
+                   cwd=snapshot, check=True)
+    for tree in [*TREES, 'maze-t32']:
+        environment = snapshot / 'tasks' / tree / 'environment'
+        subprocess.run(['docker', 'compose', '-f', str(environment / 'docker-compose.yaml'),
+                        'build'], cwd=environment, check=True)
+        subprocess.run(['docker', 'build', '-t', f'legion-maze-verifier-{tree}',
+                        str(snapshot / 'tasks' / tree / 'tests')], check=True)
+    save(root / 'prepared.json', {'revision': REV})
+
+
+def qualified(root, agents):
+    for path in root.glob(f'maze-t32-*-n{agents}-r*/attempt.json'):
+        row = json.loads(path.read_text())
+        if not smoke_ok(row):
+            continue
+        if agents == 4:
+            board = path.parent / 'board/export/board.jsonl'
+            if not board.exists():
+                continue
+            senders = {json.loads(line).get('message', {}).get('sender', {}).get('external_id')
+                       for line in board.read_text().splitlines()}
+            if len(senders - {None}) < 2:
+                continue
+        return True
+    return False
+
+
+async def main(args):
+    if args.minutes <= 0:
+        raise SystemExit('--minutes must be positive')
+    if args.plan:
+        print(json.dumps(PROTOCOL, indent=2))
+        return
+    root = args.root.resolve()
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (root / '.driver.lock').open('w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Another driver is using this root') from None
+        path = root / 'protocol.json'
+        canonical = json.loads(json.dumps(PROTOCOL))
+        if path.exists() and json.loads(path.read_text()) != canonical:
+            raise SystemExit('Incompatible protocol; use a fresh root')
+        save(path, PROTOCOL)
+        if args.prepare:
+            await asyncio.to_thread(prepare, root)
+            return
+        if not os.environ.get('WORKER_API_KEY'):
+            raise SystemExit('Set WORKER_API_KEY for port 8001')
+        if not (root / 'prepared.json').exists():
+            raise SystemExit('Run --prepare first')
+        if not args.smoke and not all(qualified(root, n) for n in (1, 4)):
+            raise SystemExit('Complete --smoke --agents 1 and --smoke --agents 4 first')
+        if args.smoke:
+            cells = [('maze-t32', 'solo' if args.agents == 1 else 'cooperative', args.agents)]
+        else:
+            cells = [(tree, mode, n) for i, tree in enumerate(TREES)
+                     for mode, n in CONDITIONS[i:] + CONDITIONS[:i]]
+        pending = []
+        for tree, mode, n in cells:
+            paths = sorted(root.glob(f'{tree}-{mode}-n{n}-r*/attempt.json'))
+            rows = [json.loads(p.read_text()) for p in paths]
+            if any(read_current(p.parent / '.legion/current') for p in paths):
+                raise SystemExit('Prior controller still live; stop it before resuming')
+            if any(r['outcome'] == 'running' for r in rows):
+                raise SystemExit('Unsettled attempt: inspect its controller before resuming')
+            if any(finished(r) for r in rows) or len(rows) >= 2:
+                continue
+            pending.append((tree, mode, n, len(rows)))
+        started = time.monotonic()
+        retries = []
+        for cell in pending:
+            if time.monotonic() + 600 > started + args.minutes * 60 - 1800:
+                break
+            row = await attempt(root, *cell, args.watch)
+            if row['outcome'] == 'infrastructure_failure' and cell[-1] == 0:
+                retries.append((*cell[:-1], 1))
+        for cell in retries:
+            if time.monotonic() + 600 > started + args.minutes * 60:
+                break
+            await attempt(root, *cell, args.watch)
+        if args.smoke and not qualified(root, args.agents):
+            raise SystemExit('Smoke did not qualify; inspect receipts and logs')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=Path('runs/s3-maze-local'))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--plan', action='store_true')
+    modes.add_argument('--prepare', action='store_true')
+    modes.add_argument('--smoke', action='store_true')
+    parser.add_argument('--agents', type=int, choices=(1, 4), default=1)
+    parser.add_argument('--minutes', type=float, default=180)
+    parser.add_argument('--watch', action='store_true')
+    asyncio.run(main(parser.parse_args()))
