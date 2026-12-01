@@ -85,7 +85,7 @@ def call_status(client, swarm):
     return client.swarm(swarm)['status']
 
 
-def search(folder, env, swarm, agents, watch, stop, protocol, stream=False):
+def search(folder, env, swarm, agents, watch, stop, protocol, stream=False, lines=12, scroll=False):
     watcher = None
     log = None
     client = None
@@ -106,7 +106,8 @@ def search(folder, env, swarm, agents, watch, stop, protocol, stream=False):
             log = (folder / 'watch.log').open('ab')
             watcher = subprocess.Popen(
                 [sys.executable, '-m', 'legion.cli', 'status', swarm,
-                 *(['--stream'] if stream else ['--events', '--follow'])],
+                 *(['--stream', '--lines', str(lines), *(['--scroll'] if scroll else [])]
+                   if stream else ['--events', '--follow'])],
                 cwd=folder, env=dict(connection, PYTHONUNBUFFERED='1'), stderr=log)
         setup_end = time.monotonic() + protocol['readiness_seconds']
         next_report = 0
@@ -198,7 +199,7 @@ def search(folder, env, swarm, agents, watch, stop, protocol, stream=False):
     raise RuntimeError(f'Missing bundle after {phase}')
 
 
-async def attempt(root, tree, mode, agents, number, watch, protocol, stream=False):
+async def attempt(root, tree, mode, agents, number, watch, protocol, stream=False, lines=12, scroll=False):
     folder = root / f'{tree}-{mode}-n{agents}-r{number}'
     folder.mkdir(mode=0o700)
     board = None
@@ -226,7 +227,7 @@ async def attempt(root, tree, mode, agents, number, watch, protocol, stream=Fals
         (folder / 'team.md').write_text(team)
         (folder / 'spec.yaml').write_text(yaml.safe_dump(spec, sort_keys=False, default_flow_style=False))
         Spec.load(folder / 'spec.yaml')
-        work = asyncio.create_task(asyncio.to_thread(search, folder, env, swarm, agents, watch, stop, protocol, stream))
+        work = asyncio.create_task(asyncio.to_thread(search, folder, env, swarm, agents, watch, stop, protocol, stream, lines, scroll))
         bundle, deadline, started = await asyncio.shield(work)
         evidence = analyze(bundle, started, protocol['search_seconds'],
                            json.loads((folder / 'phase.json').read_text()))
@@ -402,13 +403,13 @@ async def main(args):
         for cell in pending:
             if time.monotonic() + allowance > started + args.minutes * 60 - 1800:
                 break
-            row = await attempt(root, *cell, args.watch, protocol, args.stream)
+            row = await attempt(root, *cell, args.watch, protocol, args.stream, args.lines, args.scroll)
             if row['outcome'] == 'infrastructure_failure' and cell[-1] == 0 and not args.diagnostic:
                 retries.append((*cell[:-1], 1))
         for cell in retries:
             if time.monotonic() + allowance > started + args.minutes * 60:
                 break
-            await attempt(root, *cell, args.watch, protocol, args.stream)
+            await attempt(root, *cell, args.watch, protocol, args.stream, args.lines, args.scroll)
         if args.smoke and not qualified(root, args.agents):
             raise SystemExit('Smoke did not qualify; inspect receipts and logs')
 
@@ -423,7 +424,10 @@ if __name__ == '__main__':
     parser.add_argument('--agents', type=int, choices=(1, 4), default=1)
     parser.add_argument('--minutes', type=float, default=180)
     parser.add_argument('--watch', action='store_true')
-    parser.add_argument('--stream', action='store_true', help='Watch live output from every agent')
+    parser.add_argument('--stream', action='store_true', help='Watch recent actions in a rolling terminal view')
+    parser.add_argument('--lines', type=int, choices=range(1, 101), metavar='N', default=12,
+                        help='Recent actions to keep with --stream (default: 12)')
+    parser.add_argument('--scroll', action='store_true', help='With --stream: print every delta')
     parser.add_argument('--reasoning-effort',
                         choices=('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'),
                         help='Pi thinking level; diagnostic defaults to low; use a fresh root when changing it')

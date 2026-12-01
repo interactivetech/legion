@@ -16,7 +16,7 @@ from legion.client import Client
 from legion.controller.spawn import agent_token
 from legion.harbor.agent import read_turn
 from legion.harbor.harnesses.pi_live import read_spool, relay_command, remote_read_command
-from legion.live_view import render
+from legion.live_view import RollingView, render
 from legion.streaming import LiveBuffer
 
 from .conftest import HARBOR, make_spec
@@ -67,12 +67,63 @@ def test_four_agents_stream_before_turn_completion_and_detach(tiny):
                     viewer.terminate()
                     viewer.wait(timeout=5)
         assert all(json.loads(line)['kind'] != 'reasoning' for line in capture.read_text().splitlines())
+        if os.name == 'posix':
+            import pty  # optional POSIX terminal boundary, used only by this viewer check
+
+            master, slave = pty.openpty()
+            terminal = bytearray()
+            os.set_blocking(master, False)
+            viewer = subprocess.Popen(
+                [sys.executable, '-m', 'legion.cli', 'status', 'tiny', '--stream', '--lines', '4'],
+                stdout=slave, stderr=slave, env={**os.environ, 'COLUMNS': '80', 'LINES': '10'})
+            os.close(slave)
+
+            def received():
+                try:
+                    while chunk := os.read(master, 65536):
+                        terminal.extend(chunk)
+                except (BlockingIOError, OSError):
+                    pass  # no bytes yet, or the terminal closed after viewer exit
+                return b'tool_result' in terminal
+
+            try:
+                tiny.wait(received)
+                viewer.terminate()  # the maze driver's normal viewer cleanup uses SIGTERM
+                assert viewer.wait(timeout=5) == 0
+                received()
+                assert b'\x1b[?1049h' in terminal and b'\x1b[?1049l' in terminal
+                assert b'\x1b[?25h' in terminal  # cursor restored on detach
+            finally:
+                if viewer.poll() is None:
+                    viewer.terminate()
+                    viewer.wait(timeout=5)
+                os.close(master)
     finally:
         api.live_detach('tiny', one['id'])
         api.live_detach('tiny', two['id'])
     assert all(tiny.agent(n)['state'] == 'working' for n in names)
     tiny.legion('stop', 'tiny', '--interrupt')
     tiny.legion('stop', 'tiny', '--delete', '--yes')
+
+
+def test_rolling_actions_coalesce_bound_history_and_fit_terminal():
+    view = RollingView('demo', lines=3)
+    for text in ('hello ', 'world'):
+        view.add({'agent': 'a', 'kind': 'text', 'payload': {'text': text}})
+    assert 'hello world' in view.frame(100, 10)
+    for i in range(1000):
+        view.add({'agent': 'a', 'kind': 'tool_call',
+                  'payload': {'name': 'bash', 'text': f'command-{i}'}})
+    frame = view.frame(100, 10)
+    assert 'command-996' not in frame and 'command-999' in frame
+    view.add({'agent': 'a', 'kind': 'tool_result',
+              'payload': {'text': '\x1b[2J' + '界' * 10000 + 'latest'}})
+    frame = view.frame(60, 6)
+    assert 'latest' in frame and '\x1b' not in frame
+    assert len(frame.splitlines()) <= 6
+    assert len(view.frame(20, 1).splitlines()) == 1
+    for line in frame.splitlines():
+        assert sum(2 if c == '界' else 1 for c in line) < 60
 
 
 async def test_live_api_multiple_viewers_reconnect_ownership_and_reset(client, store, tick, app, clock):

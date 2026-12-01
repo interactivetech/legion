@@ -1,10 +1,17 @@
 # Live Pi output
 
 ```sh
-legion status SWARM --stream
+legion status SWARM --stream --lines 8
 legion status SWARM --stream --agent NAME
 legion status NAME --stream --json --no-reasoning
 ```
+
+On an interactive terminal, streaming shows a rolling window of the latest
+12 actions. Adjacent text/reasoning fragments update one row, long content shows
+a short tail, and older rows are discarded. The screen refreshes in place without
+adding all deltas to terminal history. Use `--lines 8` for a smaller window or
+`--scroll` for the original full output. JSON and redirected/piped output remain
+append-only. The previous terminal screen and cursor return when the viewer exits.
 
 Streaming follows until Ctrl-C, which detaches the viewer and leaves agents
 running. `--type`, `--state` and `--parent` select agents at attachment time.

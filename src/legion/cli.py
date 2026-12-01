@@ -592,6 +592,9 @@ def status(
     watch: bool = typer.Option(False, "--watch", help="Reprint every 10 s."),
     stream: bool = typer.Option(False, '--stream', help='Follow live Pi output; Ctrl-C detaches.'),
     no_reasoning: bool = typer.Option(False, '--no-reasoning', help='Hide streamed reasoning.'),
+    scroll: bool = typer.Option(False, '--scroll', help='With --stream: print every delta.'),
+    lines: int = typer.Option(12, '--lines', min=1, max=100,
+                             help='With --stream: recent actions in the rolling terminal view.'),
     as_json: bool = typer.Option(False, "--json", help="Everything, as JSON."),
 ) -> None:
     """The operator view of a swarm (docs/health.md): a verdict line first (ok, degraded,
@@ -614,7 +617,7 @@ def status(
                         if selected is None or a['name'] in selected]
             if not selected:
                 _fail(['no agents match stream filters'])
-        follow_live(api, name, selected, not no_reasoning, as_json)
+        follow_live(api, name, selected, not no_reasoning, as_json, scroll, lines)
         return
     if events:
         _print_events(api, agent or swarm or os.environ.get("LEGION_AGENT", ""), only, after,

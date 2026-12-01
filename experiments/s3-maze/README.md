@@ -69,7 +69,10 @@ The final command is the single-command kickoff/watch interface. It requires
 both smoke checks first. `--watch` prints the cooperative board URL and operator
 token, follows lifecycle events, and switches conditions automatically.
 Use `--stream` to imply `--watch` and follow partial text, reasoning, and tool
-activity from every agent. Ctrl-C in the driver still shuts down the experiment;
+activity from every agent. In a terminal it redraws a small rolling window of
+12 recent actions; add `--lines 8` for fewer rows or `--scroll` for full output.
+Long output is shortened and adjacent fragments share a row. Piped/JSON streams
+retain full output. Ctrl-C in the driver still shuts down the experiment;
 Ctrl-C in a separately attached `legion status SWARM --stream` only detaches. Treat printed
 tokens and terminal recordings as private. Independent runs explicitly say the
 board is disabled. A browser on a different machine needs an SSH port forward to
