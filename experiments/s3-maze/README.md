@@ -309,3 +309,140 @@ completion or error; the receipt embeds that lifecycle evidence. Bare
 `terminated`/abort messages remain ambiguous unless an observed interrupted
 turn termination follows a recorded stop request. Provider errors and maze outcomes are reported
 separately. Existing receipts and interrupted attempts are preserved.
+
+### Nine-hour scaling follow-up
+
+The frozen study is [studies/scaling-9h.yaml](studies/scaling-9h.yaml).
+Selection seed 93417 selected task identifiers only: `maze-t04`, `maze-t05`,
+`maze-t31`, `maze-t06`, `maze-t03`, `maze-t21`. Each gets solo, independent two/four,
+and cooperative two/four, with the condition order rotated between tasks.
+These 30 conditions precede a separate eight-agent engineering check on `maze-t32`.
+The four exploratory measurements use `maze-t04` (independent eight, cooperative
+eight) and `maze-t05` (cooperative eight, independent eight), in that order.
+The check is excluded from scoring. The historical three-maze pilot stays separate.
+
+The study preserves the qualified pilot's pinned dataset, model, endpoint, prompts,
+low reasoning, 262144-token context, 32768-token response ceiling, 1200-second
+request timeout, 30-minute search and 210 moves per agent. Existing readiness,
+turn and Trial limits stay in force. Conditions run sequentially on the existing
+endpoint; larger teams receive larger total move and inference budgets, and their
+latency includes server queuing.
+
+`--qualify-from` reads the existing one/four-agent smoke receipts, native verifier
+results, board export, actual specs, team prompts and lifecycle settings. It does
+not copy receipts into the study, change the source or count smoke runs as new
+measurements. `--plan` is entirely read-only: it shows qualification, the seven
+required task images, the ordered schedule, cumulative remaining budget and
+conditions deferred by conservative admission or the engineering gate. It does
+not prepare images, probe the model endpoint or start a controller.
+
+Run these commands **manually**, with `WORKER_API_KEY` already set for launch.
+The implementation and validation did not prepare or launch this study.
+
+Preview:
+
+```sh
+uv run python experiments/s3-maze/run_local.py --study experiments/s3-maze/studies/scaling-9h.yaml --qualify-from runs/s3-maze-live --plan --minutes 540 --root runs/s3-maze-9h-v1
+```
+
+Prepare all six selected tasks plus `maze-t32`, outside the timed study:
+
+```sh
+uv run python experiments/s3-maze/run_local.py --study experiments/s3-maze/studies/scaling-9h.yaml --qualify-from runs/s3-maze-live --prepare --root runs/s3-maze-9h-v1
+```
+
+Launch or resume:
+
+```sh
+uv run python experiments/s3-maze/run_local.py --study experiments/s3-maze/studies/scaling-9h.yaml --qualify-from runs/s3-maze-live --minutes 540 --stream --lines 8 --root runs/s3-maze-9h-v1
+```
+
+Generate tables and graphs:
+
+```sh
+uv run --with matplotlib python experiments/s3-maze/score.py runs/s3-maze-9h-v1
+```
+
+`--study` defaults to 540 minutes; legacy commands keep their original defaults.
+`study.json` freezes the study definition, base configuration/team file hashes
+and search prompt. `study-state.json` retains the active seconds, original budget,
+qualification provenance and engineering result. The driver checkpoints active
+time every second and at condition boundaries/shutdown. Initialization, search,
+engineering and intermediate cleanup consume that same cumulative budget across
+invocations. Time between invocations does not consume it. Do not remove or edit
+these files to reset a run. Missing state or changed settings block resume.
+
+Every measured condition needs 48 minutes remaining at admission. The search
+window is never shortened to fit. Fast early finishes may allow all 34 runs, but
+nine hours does not guarantee completion: the conservative initial preview can
+admit only 11 full allowances. Stop when no condition fits or the schedule ends;
+final cleanup can finish beyond nine hours. Each scheduled condition gets one
+attempt, including infrastructure failures and interruptions. There are no
+automatic or later-invocation retries and no outcome-dependent replacement tasks.
+A live prior controller or unsettled receipt anywhere in the study root blocks
+resume; inspect and stop it manually before settling its receipt. Keep failed and
+interrupted receipts as evidence rather than deleting them to admit another run.
+
+The engineering check starts only after the primary schedule has been attempted
+and at least two hours remain. It allows normal readiness and a five-minute
+activity window, bounded to 25 minutes before final cleanup. It configures eight
+Trials, eight worker slots and effective worker/inference admission limits of
+eight, with early-success stopping disabled for this check. Every agent must
+receive the search prompt, produce model/tool activity, successfully read the
+board and appear as a sender in its exported acknowledgements. Missing native
+Trial evidence or provider failures reject the check. Its saved evidence includes
+bulk prompt admission and peak observed working turns. Eight admitted/working
+turns do **not** establish eight simultaneous GPU executions. A failed check
+explicitly skips all four extension measurements; it never substitutes four agents.
+`q` hides the rolling viewer while work continues; Ctrl-C stops the driver and
+performs the existing controller/board cleanup, preserving the interrupted receipt.
+
+The scorer reads the frozen definition from the results root. `scores.csv` retains
+all measured attempts, verified outcomes, exit latency, recorded inference tokens,
+moves, room overlap, board posts and execution reliability. `summary.json` includes
+condition sample counts and Wilson 95% intervals, paired discordant outcomes,
+exit latency on joint successes, recorded metric totals/coverage and reliability.
+The single preregistered primary comparison is cooperative four versus solo on all
+six tasks, using the two-sided exact paired McNemar test. Its p-value is withheld
+unless all 30 primary measurements are valid; an incomplete primary matrix cannot
+support a confirmatory claim. Other comparisons are descriptive. Missing conditions
+and infrastructure failures are not search losses.
+
+`success.png` / `success.svg` show the primary one/two/four-agent curves with
+Wilson intervals, using the same complete matched primary tasks for every point.
+With no complete task yet they explicitly show an empty partial cohort.
+`success-eight-agent.png` / `success-eight-agent.svg` are produced only when an
+extension task has every required one/two/four/eight-agent result. Every point in
+that separate curve uses only those matched extension tasks, never the six-task
+primary denominator. Partial cohorts and sample counts are labeled. Flat or
+negative scaling is valid; this small study does not guarantee significance or
+resource efficiency.
+
+Validation on 2026-12-01:
+
+- All 34 generated specs loaded offline with the intended agent counts and limits.
+- Scratch checks passed deterministic rotation/counterbalancing, historical smoke
+  qualification and mismatched-setting rejection, cumulative resume and budget
+  change rejection, the 48-minute cutoff, unsettled-attempt blocking, no retries,
+  and explicit extension skipping after capacity failure.
+- Synthetic native eight-Trial evidence passed the capacity checker; missing
+  board acknowledgement, a failed board read and four-admission evidence failed it.
+- Complete/incomplete cohorts, the exact paired test (six candidate-only wins:
+  p=0.03125), Wilson intervals, CSV/JSON output, all four figure formats and omission
+  of an unmatched extension figure passed offline checks. Synthetic validation
+  outcomes were temporary and never written into either measurement root.
+- A tiny real controller/worker run with eight Trials and fake container/model
+  boundaries passed eight simultaneous working-turn admission, per-agent streamed
+  model/tool output, viewer detachment with `q`, and shutdown checks.
+- `uv run ruff check src tests experiments scripts` and `git diff --check` passed.
+  A bare lint scan also sees the pre-existing untracked downloaded datasets under
+  `runs/`; those copies are outside this change.
+- The full parallel suite passed: **1379 passed, 8 skipped**, using
+  `uv run pytest -n auto --tb=short` with temporary Git 2.47.1 exposed at the Git
+  binary paths inside a process-local Bubblewrap mount namespace. The host's
+  unchanged Git 2.25.1 lacks `init -b` and `GIT_CONFIG_COUNT`; the first suite run
+  on that Git had 1355 passed, 8 skipped, 6 failures and 18 setup errors. No test
+  or repository code was changed to work around that environment limitation.
+- The actual manual preview qualified `runs/s3-maze-live` and left
+  `runs/s3-maze-9h-v1` absent. No images were prepared, no experiment was launched,
+  and the model endpoint was not probed during implementation.

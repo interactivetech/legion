@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import study
 import yaml
 from huggingface_hub import snapshot_download
 from maze_analysis import analyze, finished, smoke_ok
@@ -66,6 +67,12 @@ def configuration(tree, agents, cooperative, board_url='http://127.0.0.1:1', pro
         data['loop']['while']['until'] = '60m'
     if protocol and protocol.get('reasoning_effort') is not None:
         data['inference']['reasoning_effort'] = protocol['reasoning_effort']
+    if protocol and protocol.get('study'):
+        data['inference']['max_working'] = agents
+        data['workers']['agents_per_worker'] = agents
+        data['workers']['max_working_per_worker'] = agents
+        if protocol.get('engineering'):
+            data['stop_on_success'] = False
     text = (HERE / 'local-team.md').read_text()
     if cooperative:
         text += '\n' + (HERE / 'local-cooperation.md').read_text()
@@ -86,6 +93,8 @@ def call_status(client, swarm):
 
 
 def search(folder, env, swarm, agents, watch, stop, protocol, stream=False, lines=12, scroll=False):
+    engineering_end = (time.monotonic() + protocol['engineering_allowance_seconds']
+                       if protocol.get('engineering') else float('inf'))
     watcher = None
     log = None
     client = None
@@ -110,7 +119,8 @@ def search(folder, env, swarm, agents, watch, stop, protocol, stream=False, line
                    if stream else ['--events', '--follow'])],
                 cwd=folder, env=dict(connection, PYTHONUNBUFFERED='1', LEGION_LIVE_EMBEDDED='1'),
                 stderr=log)
-        setup_end = time.monotonic() + protocol['readiness_seconds']
+        setup_end = min(time.monotonic() + protocol['readiness_seconds'],
+                        engineering_end - protocol['search_seconds'])
         next_report = 0
         while time.monotonic() < setup_end:
             if watch and time.monotonic() >= next_report:
@@ -131,8 +141,16 @@ def search(folder, env, swarm, agents, watch, stop, protocol, stream=False, line
         lifecycle.update(phase=phase, search_started_at=search_started,
                          search_deadline_at=search_started + protocol['search_seconds'])
         save(folder / 'phase.json', lifecycle)
-        client.prompt_type(swarm, 'agent', SEARCH, timeout=f"{protocol['search_turn_seconds']}s")
-        end = time.monotonic() + protocol['search_seconds']
+        prompt = SEARCH
+        if protocol.get('engineering'):
+            prompt = ('Read the shared board, then post a brief acknowledgement with your name. '
+                      'Do this even if another agent has already found the exit. ' + SEARCH)
+        admission = client.prompt_type(swarm, 'agent', prompt,
+                                       timeout=f"{protocol['search_turn_seconds']}s")
+        lifecycle['prompt_admission'] = admission
+        lifecycle['observed_peak_working'] = 0
+        save(folder / 'phase.json', lifecycle)
+        end = min(time.monotonic() + protocol['search_seconds'], engineering_end)
         while time.monotonic() < end:
             if watch and time.monotonic() >= next_report:
                 print(f'Search: {end - time.monotonic():.0f}s remaining', flush=True)
@@ -144,9 +162,11 @@ def search(folder, env, swarm, agents, watch, stop, protocol, stream=False, line
                 break
             status = call_status(client, swarm)
             save(folder / 'status.json', status)
-            if status.get('success'):
+            if status.get('success') and not protocol.get('engineering'):
                 break
             rows = client.agents(swarm)
+            lifecycle['observed_peak_working'] = max(lifecycle['observed_peak_working'],
+                                                      sum(a['state'] == 'working' for a in rows))
             if any(a['state'] in ('stuck', 'dead', 'unknown') for a in rows):
                 raise RuntimeError('Agent or endpoint failed during search')
             if all(a['state'] == 'idle' and a['turns'] >= 2 for a in rows):
@@ -314,12 +334,12 @@ def preparation_command(root, label, args, cwd=None):
         raise RuntimeError(f'{label} failed (exit {result.returncode}); see {root / "prepare.log"}')
 
 
-def prepare(root):
+def prepare(root, trees=None):
     snapshot = Path(snapshot_download(REPO, repo_type='dataset', revision=REV))
     source = materialize(root, snapshot)
     preparation_command(root, 'dataset checks (no containers)',
                         [sys.executable, str(HERE / 'check_local.py'), str(source)], cwd=source)
-    for tree in [*TREES, 'maze-t32']:
+    for tree in [*(TREES if trees is None else trees), 'maze-t32']:
         environment = source / 'tasks' / tree / 'environment'
         preparation_command(root, f'{tree} agent and maze images',
                             ['docker', 'compose', '-f', str(environment / 'docker-compose.yaml'),
@@ -327,7 +347,7 @@ def prepare(root):
         preparation_command(root, f'{tree} verifier image',
                             ['docker', 'build', '-t', f'legion-maze-verifier-{tree}',
                              str(source / 'tasks' / tree / 'tests')])
-    save(root / 'prepared.json', {'revision': REV})
+    save(root / 'prepared.json', {'revision': REV, 'trees': [*(TREES if trees is None else trees), 'maze-t32']})
 
 
 def qualified(root, agents):
@@ -372,6 +392,10 @@ def schedule(root, cells):
 
 async def main(args):
     args.watch = args.watch or args.stream
+    if args.study:
+        return await study.run(args, sys.modules[__name__])
+    if args.minutes is None:
+        args.minutes = 180
     if args.minutes <= 0:
         raise SystemExit('--minutes must be positive')
     protocol = dict(DIAGNOSTIC if args.diagnostic else PROTOCOL)
@@ -466,13 +490,15 @@ async def main(args):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--study', type=Path, help='Frozen study YAML; defaults to its budget')
+    parser.add_argument('--qualify-from', type=Path, help='Read-only historical smoke evidence')
     parser.add_argument('--root', type=Path, default=Path('runs/s3-maze-local'))
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--plan', action='store_true')
     modes.add_argument('--prepare', action='store_true')
     modes.add_argument('--smoke', action='store_true')
     parser.add_argument('--agents', type=int, choices=(1, 4), default=1)
-    parser.add_argument('--minutes', type=float, default=180,
+    parser.add_argument('--minutes', type=float,
                         help='Admission budget; use 720 for the full 30-minute matrix; resume with the same root')
     parser.add_argument('--watch', action='store_true')
     parser.add_argument('--stream', action='store_true', help='Watch recent actions in a rolling terminal view')

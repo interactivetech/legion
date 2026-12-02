@@ -1,0 +1,40 @@
+name: scaling-9h-v1
+selection_seed: 93417
+trees: [maze-t04, maze-t05, maze-t31, maze-t06, maze-t03, maze-t21]
+conditions:
+  - [solo, 1]
+  - [independent, 2]
+  - [independent, 4]
+  - [cooperative, 2]
+  - [cooperative, 4]
+extension:
+  trees: [maze-t04, maze-t05]
+  conditions:
+    - [independent, 8]
+    - [cooperative, 8]
+engineering:
+  tree: maze-t32
+  agents: 8
+  minimum_remaining_seconds: 7200
+  search_seconds: 300
+  allowance_seconds: 1500
+budget_minutes: 540
+admission_seconds: 2880
+protocol:
+  version: 2
+  repo: HuggingFaceSwarms/s3-maze
+  revision: 0dfa43b3a7e996f3abdf6fa9286d900dfd128998
+  diagnostic: true
+  model: qwen3.8-27b
+  endpoint: http://100.36.106.121:8001/v1
+  context_window: 262144
+  reasoning_effort: low
+  max_output_tokens: 32768
+  request_timeout_seconds: 1200
+  search_seconds: 1800
+  moves_per_agent: 210
+  readiness_seconds: 900
+  search_turn_seconds: 1860
+  model_calls_per_turn: 150
+  worker_turn_seconds: 1980
+  run_timeout_seconds: 4200
