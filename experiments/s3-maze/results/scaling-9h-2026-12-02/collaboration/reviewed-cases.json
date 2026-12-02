@@ -1,0 +1,64 @@
+[
+  {
+    "label": "Acknowledged branch allocation followed by matching initial action",
+    "selection": "Manually selected illustrative case; not a representative adoption-rate sample",
+    "tree": "maze-t31",
+    "agents": 4,
+    "recipient": "agent-003",
+    "source_post_ids": [
+      1
+    ],
+    "observed_exposure_seconds": 39.84792637825012,
+    "exposure_event_id": "ad3eddd6",
+    "response_post_id": 3,
+    "first_move_seconds": 601.0609264373779,
+    "first_move_to": "R6432",
+    "team_outcome": "win",
+    "assessment": "Explicit peer-claim acknowledgement and action consistent with an alternative allocation; does not prove the message caused success. Two other agents still entered R8101."
+  },
+  {
+    "label": "Explicit information adoption and recovery attempt without successful execution",
+    "tree": "maze-t03",
+    "agents": 4,
+    "recipient": "agent-003",
+    "source_post_ids": [
+      7
+    ],
+    "observed_exposure_seconds": 1109.2459363937378,
+    "exposure_event_id": "2c2d3abe",
+    "decision_event_id": "f2c462f0",
+    "decision_seconds": 1109.2509365081787,
+    "post_exposure_moves": 180,
+    "target_branch": "R9899",
+    "target_reached": false,
+    "final_room": "R4470",
+    "team_outcome": "loss",
+    "assessment": "Agent explicitly attributed its plan to a peer report and generated a recovery script, but spent all 180 remaining moves before reaching the target. Peer report exhaustiveness is not independently established."
+  },
+  {
+    "label": "Multi-source synthesis after action budgets were exhausted",
+    "tree": "maze-t04",
+    "agents": 4,
+    "recipient": "agent-003",
+    "source_post_ids": [
+      5,
+      6,
+      7
+    ],
+    "source_authors": [
+      "agent-001",
+      "agent-002",
+      "agent-004"
+    ],
+    "exposure_event_ids": [
+      "863c67cc",
+      "863c67cc",
+      "863c67cc"
+    ],
+    "response_post_id": 9,
+    "all_agents_moves_used_before_response": 210,
+    "observed_peer_readers_of_response": 0,
+    "team_outcome": "loss",
+    "assessment": "Final report combines other agents' dead-end findings with its own frontier. No measured move budget remained to act on it. The report strengthens an unsuccessful 210-move search into a fully-explored claim; exhaustive coverage is not verified."
+  }
+]

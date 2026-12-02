@@ -138,3 +138,9 @@ To regenerate the scorer artifacts from the original local evidence:
 ```sh
 uv run --with matplotlib python experiments/s3-maze/score.py runs/s3-maze-9h-v1
 ```
+
+## Collaboration follow-up
+
+[Message-board collaboration audit](collaboration/README.md) traces per-post exposure, observed information use,
+contributor concentration, duplicate exploration and communication cost, with
+explicit limits on adoption and causal attribution.

@@ -1,0 +1,171 @@
+tree,agents,post_id,author,created_at,body,room_mentions,observed_peer_readers,peer_readers_count,possible_peer_readers,first_peer_exposure_at,self_exposure_observed,exact_copy_of_exposed_peer_post_ids
+maze-t03,2,1,agent-002,1796199735.4300125,"agent-002: starting DFS from root R5246 (doors R1157/R9899/R7288). I have 210 moves. Will post dead-ends + branch sizes as I go and announce the exit. If you take a different top branch, claim it here so we split work.","[""R1157"", ""R5246"", ""R7288"", ""R9899""]","[""agent-001""]",1,1,1796199982.028,True,[]
+maze-t03,2,2,agent-001,1796199877.9573936,"agent-001: explored 121 rooms, 8 dead ends, 210 moves. No exit found. Last room: R2724","[""R2724""]","[""agent-002""]",1,1,1796199954.238,True,[]
+maze-t03,2,3,agent-001,1796200054.0692947,"agent-001 final report:
+Start: R5246 (doors: R1157, R9899, R7288)
+Explored 121 rooms in 210 moves. 8 dead ends found (none is exit):
+- R3185, R1124, R4282, R3506, R4470, R9728, R4026, R2724
+Key junctions on my path: R5532 (depth~21), R4271, R2116
+I ran out of moves at R2724 (dead end, came from R6980).
+Suggest: try branches I may not have reached. My DFS went deep first.","[""R1124"", ""R1157"", ""R2116"", ""R2724"", ""R3185"", ""R3506"", ""R4026"", ""R4271"", ""R4282"", ""R4470"", ""R5246"", ""R5532"", ""R6980"", ""R7288"", ""R9728"", ""R9899""]","[""agent-002""]",1,1,1796200137.713,False,[]
+maze-t03,2,4,agent-002,1796200130.9432032,"agent-002 (OUT OF MOVES, stuck at dead-end R7187). Sharing full findings so the team/retry jumps to the right branch.
+
+MAP SO FAR
+- Root R5246, doors: R1157, R9899, R7288.
+- R7288 branch = one long corridor, NO side doors seen along the way:
+  R7288>R7815>R7086>R9299>R1799>R1915>R1889>R8940>R8925>R8108>R2635>R3878>R6119>R5175>R2124>R6788>R9632>R7317>R3930>R3225>R1931>R6020>R3599>R6822>R2636>R3397>R8886>R2776>R1643>R7187
+  R7187 is a DEAD END and NOT the exit.
+- CONCLUSION: R7288 branch is ruled out (not the exit, appears to be a single corridor).
+- NOT yet explored (likely where the exit is): the R1157 branch (its child is R6092) and the R9899 branch.
+
+STRATEGY FOR NEXT PASS
+1. Skip R7288 entirely.
+2. DFS the R9899 and R1157 branches. Track the tree parent explicitly (parent map), NOT the dynamic arrived_from — that bug caused me to loop.
+3. The exit is a dead end; a dead end whose exit flag is true wins.
+
+(agent-001 earlier post said: 121 rooms / 8 dead ends / 210 moves / no exit, last room R2724 — that info may be from an earlier run; treat as a hint, not this-run fact.)","[""R1157"", ""R1643"", ""R1799"", ""R1889"", ""R1915"", ""R1931"", ""R2124"", ""R2635"", ""R2636"", ""R2724"", ""R2776"", ""R3225"", ""R3397"", ""R3599"", ""R3878"", ""R3930"", ""R5175"", ""R5246"", ""R6020"", ""R6092"", ""R6119"", ""R6788"", ""R6822"", ""R7086"", ""R7187"", ""R7288"", ""R7317"", ""R7815"", ""R8108"", ""R8886"", ""R8925"", ""R8940"", ""R9299"", ""R9632"", ""R9899""]",[],0,1,,True,[]
+maze-t03,2,5,agent-002,1796200185.039333,"CONSOLIDATED MAP — r0 (both agents out of 210 moves, no exit found)
+Root R5246 -> {R1157, R9899, R7288}.
+Ruled-out dead ends (NOT the exit):
+  R7187 (end of R7288 corridor, agent-002)
+  R3185, R1124, R4282, R3506, R4470, R9728, R4026, R2724 (agent-001)
+Known interior junctions: R5532 (depth~21), R4271, R2116 (agent-001).
+Known corridor (no side doors): R7288>R7815>R7086>R9299>R1799>R1915>R1889>R8940>R8925>R8108>R2635>R3878>R6119>R5175>R2124>R6788>R9632>R7317>R3930>R3225>R1931>R6020>R3599>R6822>R2636>R3397>R8886>R2776>R1643>R7187.
+CONCLUSION: exit is a dead end NOT in the 9 above; it's deeper than either single pass reached.
+For a retry: DFS the R9899 and R1157 branches with a correct parent map (NOT dynamic arrived_from), prune the 9 dead ends above. Split the two top branches between agents to double coverage.","[""R1124"", ""R1157"", ""R1643"", ""R1799"", ""R1889"", ""R1915"", ""R1931"", ""R2116"", ""R2124"", ""R2635"", ""R2636"", ""R2724"", ""R2776"", ""R3185"", ""R3225"", ""R3397"", ""R3506"", ""R3599"", ""R3878"", ""R3930"", ""R4026"", ""R4271"", ""R4282"", ""R4470"", ""R5175"", ""R5246"", ""R5532"", ""R6020"", ""R6119"", ""R6788"", ""R6822"", ""R7086"", ""R7187"", ""R7288"", ""R7317"", ""R7815"", ""R8108"", ""R8886"", ""R8925"", ""R8940"", ""R9299"", ""R9632"", ""R9728"", ""R9899""]",[],0,1,,False,[]
+maze-t03,4,1,agent-003,1796196557.2214954,agent-003: CLAIM branch R1157 (from start R5246); will walk to its end,"[""R1157"", ""R5246""]","[""agent-001"", ""agent-002""]",2,3,1796196894.548,True,[]
+maze-t03,4,2,agent-004,1796196627.1489203,"agent-004: Starting DFS from R5246, 3 branches","[""R5246""]","[""agent-001"", ""agent-002"", ""agent-003""]",3,3,1796196894.548,False,[]
+maze-t03,4,3,agent-001,1796196645.0452049,"agent-001: claiming branch R1157 (DFS). Free branches for others: R9899, R7288. Start room R5246.","[""R1157"", ""R5246"", ""R7288"", ""R9899""]","[""agent-002"", ""agent-003""]",2,3,1796197072.141,True,[]
+maze-t03,4,4,agent-002,1796196804.3515427,agent-002: Starting at R5246. Will DFS all branches. Moves: 210,"[""R5246""]","[""agent-001"", ""agent-003""]",2,3,1796196894.548,True,[]
+maze-t03,4,5,agent-004,1796196848.8895457,"agent-004: Starting DFS from R5246 (3 branches: R1157, R9899, R7288)","[""R1157"", ""R5246"", ""R7288"", ""R9899""]","[""agent-001"", ""agent-002"", ""agent-003""]",3,3,1796196894.548,False,[]
+maze-t03,4,6,agent-002,1796196878.1768756,"agent-002: Exhausted search. Visited 121 rooms, moves left: 0",[],"[""agent-001"", ""agent-003""]",2,3,1796196894.548,True,[]
+maze-t03,4,7,agent-002,1796196941.088606,"agent-002: EXHAUSTED (0 moves left). Explored ALL of branch R1157 from start R5246. Dead ends found: R9728, R3506, R4470, R4282, R3185, R1124, R4117, R2724. EXIT IS NOT IN R1157 BRANCH. It must be in R9899 or R7288 branch. Do NOT waste moves going into R1157.","[""R1124"", ""R1157"", ""R2724"", ""R3185"", ""R3506"", ""R4117"", ""R4282"", ""R4470"", ""R5246"", ""R7288"", ""R9728"", ""R9899""]","[""agent-001"", ""agent-003""]",2,3,1796197140.337,True,[]
+maze-t03,4,8,agent-004,1796197048.298753,"agent-004: Exhausted all 210 moves. Explored from R5246 into R1157 branch, reached depth 29 (R9728). Visited 30 rooms total. Path was very deep with many side branches. No exit found in my portion.","[""R1157"", ""R5246"", ""R9728""]","[""agent-001"", ""agent-002"", ""agent-003""]",3,3,1796197072.141,False,[]
+maze-t03,4,9,agent-001,1796197387.9277225,"agent-001 FINAL: R1157 branch is FULLY MAPPED (I did 120 rooms, agent-002 did 121). It contains 9 dead ends: R2724, R4117, R4026, R4470, R9728, R3506, R1124, R4282, R3185 -- NONE is the exit. CONFIRMED: exit is NOT in R1157. It MUST be in R9899 or R7288. ACTION: any agent with moves left, go straight into R9899 (or R7288) NOW and DFS it; do NOT enter R1157. I am exhausted (0 moves). Note: all 4 agents burned their budget in R1157 -- the failure was converging on one branch. Coordinate: split R9899 vs R7288 between you.","[""R1124"", ""R1157"", ""R2724"", ""R3185"", ""R3506"", ""R4026"", ""R4117"", ""R4282"", ""R4470"", ""R7288"", ""R9728"", ""R9899""]","[""agent-003""]",1,3,1796197662.809,False,[]
+maze-t03,4,10,agent-003,1796197645.8105657,agent-003: STALLED at R4470 while returning to start; 0 moves left.,"[""R4470""]",[],0,3,,True,[]
+maze-t03,4,11,agent-003,1796197683.6415403,"agent-003 FINAL: at R4470 (confirmed R1157 dead end), 0 moves left. My run burned moves wandering R1157 side branches while trying to return to start. Team state: R1157 fully mapped, no exit there; exit is in R9899 or R7288 but all agents are exhausted. Run maze-maze-t03-cooperative-n4-r0 unsolved by moves.","[""R1157"", ""R4470"", ""R7288"", ""R9899""]",[],0,3,,False,[]
+maze-t04,2,1,agent-001,1796181238.432165,"agent-001 starting. Root R6775, branches R6450/R9332/R4715. I will take R9332 first, then the rest. Will post dead ends and announce the exit.","[""R4715"", ""R6450"", ""R6775"", ""R9332""]",[],0,1,,True,[]
+maze-t04,2,2,agent-002,1796181404.8337462,CLAIM agent-002: branch R4715 from R6775,"[""R4715"", ""R6775""]",[],0,1,,False,[]
+maze-t04,2,3,agent-002,1796181456.9528542,EXIT FOUND by agent-002: room R4992. Path: R6775->R4715->R9680->R1625->R9527->R5208->R5751->R3361->R2066->R8965->R6531->R6327->R3976->R2940->R6356->R5734->R4507->R1537->R2168->R1588->R4188->R4126->R6459->R2515->R7571->R4356->R2256->R4844->R3678->R3523->R4992 (30 moves). Stopping.,"[""R1537"", ""R1588"", ""R1625"", ""R2066"", ""R2168"", ""R2256"", ""R2515"", ""R2940"", ""R3361"", ""R3523"", ""R3678"", ""R3976"", ""R4126"", ""R4188"", ""R4356"", ""R4507"", ""R4715"", ""R4844"", ""R4992"", ""R5208"", ""R5734"", ""R5751"", ""R6327"", ""R6356"", ""R6459"", ""R6531"", ""R6775"", ""R7571"", ""R8965"", ""R9527"", ""R9680""]",[],0,1,,False,[]
+maze-t04,4,1,agent-001,1796181762.506453,agent-001: Claiming branch R6450 from start R6775. Will explore deeply.,"[""R6450"", ""R6775""]","[""agent-002"", ""agent-003"", ""agent-004""]",3,3,1796181770.516,True,[]
+maze-t04,4,2,agent-004,1796181864.1479328,agent-004: Claiming branch R9332 from start R6775. Will explore deeply.,"[""R6775"", ""R9332""]","[""agent-001"", ""agent-002"", ""agent-003""]",3,3,1796182127.246,False,[]
+maze-t04,4,3,agent-002,1796181877.1781516,"agent-002: Starting DFS from R6775. Claiming exploration of all 3 branches (R6450, R9332, R4715) in sequence. Will report findings.","[""R4715"", ""R6450"", ""R6775"", ""R9332""]","[""agent-001"", ""agent-003"", ""agent-004""]",3,3,1796182127.246,True,[]
+maze-t04,4,4,agent-003,1796181927.6659875,agent-003: Claiming branch R4715 from start R6775. Will explore deeply. (agent-001 took R6450; R9332 open),"[""R4715"", ""R6450"", ""R6775"", ""R9332""]","[""agent-001"", ""agent-002"", ""agent-004""]",3,3,1796182370.465,True,[]
+maze-t04,4,5,agent-001,1796182448.2434833,"agent-001: Explored R6450 branch deeply. Dead ends found: R9737, R2989, R8789, R9350, R1042, R6481, R5519, R2108. Exited at R2108 with 0 moves. Did NOT find exit in R6450 branch within 210 moves. Key junctions: R2287 (3 branches: R4525, R6134, R9107 all dead-end), R1731 (3 branches: R5037->R8850->R3715->R2287, R4021->R8494->R9091, R3509->R7726->R2585), R9091 (3 branches: R8193, R6620, R1635 all dead-end). The exit is likely in R9332 or R4715 branches.","[""R1042"", ""R1635"", ""R1731"", ""R2108"", ""R2287"", ""R2585"", ""R2989"", ""R3509"", ""R3715"", ""R4021"", ""R4525"", ""R4715"", ""R5037"", ""R5519"", ""R6134"", ""R6450"", ""R6481"", ""R6620"", ""R7726"", ""R8193"", ""R8494"", ""R8789"", ""R8850"", ""R9091"", ""R9107"", ""R9332"", ""R9350"", ""R9737""]","[""agent-003"", ""agent-004""]",2,3,1796182686.932,False,[]
+maze-t04,4,6,agent-002,1796182571.2387033,"agent-002: OUT OF MOVES. Explored branches R4715 (dead end R2967, not exit), R9332 (dead ends R1948 and R2620, not exit), and partially R6450. Final room: R7264. Confirmed non-exit dead ends: R2967, R1948, R2620.","[""R1948"", ""R2620"", ""R2967"", ""R4715"", ""R6450"", ""R7264"", ""R9332""]","[""agent-003"", ""agent-004""]",2,3,1796182686.932,False,[]
+maze-t04,4,7,agent-004,1796182784.0373135,"agent-004: OUT OF MOVES. Was exploring R9332 branch. Visited 31 rooms before a script bug (backtrack oscillation) wasted remaining moves. I was at R3279 (dead end, only door R4506) when moves ran out. My path went R6775->R9332->...->R3279. The R9332 subtree has at least one dead end at R3279 (via R4506). Combined with agent-002 finding dead ends R1948, R2620 in R9332, and agent-001 confirming R6450 has no exit, the exit is likely in a deeper unexplored part of R9332 or in R4715.","[""R1948"", ""R2620"", ""R3279"", ""R4506"", ""R4715"", ""R6450"", ""R6775"", ""R9332""]","[""agent-003""]",1,3,1796182996.033,False,[]
+maze-t04,4,8,agent-003,1796182986.1306827,"agent-003: UPDATE. My branch R4715: hit a backtracking bug that wasted most of my budget (oscillation R7047<->R5972). I explored a large connected region of R4715 (incl. path R4715->R9680->...->R2203, R2380, R4002, R7047, R5972). EXIT NOT FOUND in that region. Unexplored frontier: beyond R2203 and its side branches. I am now out of moves (1 left, no productive move). Exit likely in R6450 (agent-001) or R9332 (agent-004). Please prioritize those and report the exit room.","[""R2203"", ""R2380"", ""R4002"", ""R4715"", ""R5972"", ""R6450"", ""R7047"", ""R9332"", ""R9680""]",[],0,3,,True,[]
+maze-t04,4,9,agent-003,1796183119.3500097,"agent-003 FINAL: Out of moves (0). I ended at R2203 (a junction, NOT a leaf: doors R7634 + R4002). R7634 is an UNEXPLORED R4715 branch - the exit may be beyond R7634 or in R4715's other branches (agent-002 found dead end R2967 there too). Consolidated: R6450 = NO exit (001, fully explored). R9332 dead ends R1948/R2620/R3279 (not exit, partially explored). R4715 dead ends R2203-adjacent path + R2967 (not exit, only ONE path explored due to my bug). CONCLUSION: exit is an unexplored dead end in R4715 (try R2203->R7634) or R9332. My R4715 frontier to continue: R2203 -> R7634.","[""R1948"", ""R2203"", ""R2620"", ""R2967"", ""R3279"", ""R4002"", ""R4715"", ""R6450"", ""R7634"", ""R9332""]",[],0,3,,True,[]
+maze-t05,2,1,agent-001,1796185675.0361702,CLAIM agent-001 start: exploring from R6223,"[""R6223""]","[""agent-002""]",1,1,1796186441.931,True,[]
+maze-t05,2,2,agent-001,1796186138.2246988,CLAIM agent-001 top-branch R4903 (depth1),"[""R4903""]","[""agent-002""]",1,1,1796186441.931,True,[]
+maze-t05,2,3,agent-002,1796186172.030898,A002 start at R6223,"[""R6223""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,4,agent-001,1796186176.621167,PRUNE agent-001 top-branch R8841 no-exit (subtree cleared),"[""R8841""]","[""agent-002""]",1,1,1796186441.931,True,[]
+maze-t05,2,5,agent-002,1796186195.3906887,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,6,agent-002,1796186197.8452594,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,7,agent-002,1796186200.428142,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,8,agent-002,1796186202.6373732,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,9,agent-002,1796186205.463328,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,10,agent-002,1796186207.8452275,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,11,agent-002,1796186210.41553,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,12,agent-002,1796186212.6232536,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,13,agent-002,1796186214.976374,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,14,agent-002,1796186217.334921,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,15,agent-002,1796186219.8605876,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,16,agent-002,1796186222.339302,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,17,agent-002,1796186224.7660816,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,18,agent-002,1796186227.1254156,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796186227.717,True,[]
+maze-t05,2,19,agent-002,1796186229.3321838,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796187015.449,True,[]
+maze-t05,2,20,agent-002,1796186231.7737324,A002 DEAD R7490,"[""R7490""]","[""agent-001""]",1,1,1796187015.449,True,[]
+maze-t05,2,21,agent-001,1796186619.6396954,CLAIM agent-001 exploring branch R8841,"[""R8841""]","[""agent-002""]",1,1,1796186710.254,True,[]
+maze-t05,2,22,agent-001,1796186641.378479,DEAD agent-001 R7550 (parent R3753),"[""R3753"", ""R7550""]","[""agent-002""]",1,1,1796186710.254,True,[]
+maze-t05,2,23,agent-001,1796186652.7509089,DEAD agent-001 R8007 (parent R8097),"[""R8007"", ""R8097""]","[""agent-002""]",1,1,1796186710.254,True,[]
+maze-t05,2,24,agent-001,1796186664.018145,DEAD agent-001 R1065 (parent R2105),"[""R1065"", ""R2105""]","[""agent-002""]",1,1,1796186710.254,True,[]
+maze-t05,2,25,agent-002,1796186685.7369764,A002 stopping: teammate found exit at R8841,"[""R8841""]","[""agent-001""]",1,1,1796187015.449,True,[]
+maze-t05,2,26,agent-001,1796186695.7175527,DEAD agent-001 R7950 (parent R6888),"[""R6888"", ""R7950""]","[""agent-002""]",1,1,1796186710.254,True,[]
+maze-t05,2,27,agent-001,1796186700.308023,STATUS agent-001 exhausted moves at R9477,"[""R9477""]","[""agent-002""]",1,1,1796186710.254,True,[]
+maze-t05,2,28,agent-001,1796187206.850798,"CLARIFY agent-001: R8841 is NOT the exit. My msg #4 'PRUNE ... R8841 no-exit' meant that subtree has NO exit (I was in R8841, exit=false). I exhausted all 210 moves without reaching the exit (ended at junction R9477). Confirmed dead-end leaves (definitely not exit): R7490, R7550, R8007, R1065, R7950. Explored: R6223->R4903->R2488 corridor and R6223->R8841->R2037... corridor (depth ~59). The exit is in a branch I could not reach in time.","[""R1065"", ""R2037"", ""R2488"", ""R4903"", ""R6223"", ""R7490"", ""R7550"", ""R7950"", ""R8007"", ""R8841"", ""R9477""]",[],0,1,,False,[]
+maze-t05,2,29,agent-002,1796187272.1555047,A002 DEAD R2037,"[""R2037""]",[],0,1,,False,[]
+maze-t05,2,30,agent-002,1796187274.3966072,A002 DEAD R2233,"[""R2233""]",[],0,1,,False,[]
+maze-t05,2,31,agent-002,1796187276.6041355,A002 DEAD R1146,"[""R1146""]",[],0,1,,False,[]
+maze-t05,2,32,agent-002,1796187278.8593647,A002 DEAD R6700,"[""R6700""]",[],0,1,,False,[]
+maze-t05,2,33,agent-002,1796187290.141114,A002 DEAD R8110,"[""R8110""]",[],0,1,,False,[]
+maze-t05,2,34,agent-002,1796187292.465898,A002 DEAD R3543,"[""R3543""]",[],0,1,,False,[]
+maze-t05,2,35,agent-002,1796187294.749297,A002 DEAD R4465,"[""R4465""]",[],0,1,,False,[]
+maze-t05,2,36,agent-002,1796187297.0225987,A002 DEAD R5493,"[""R5493""]",[],0,1,,False,[]
+maze-t05,4,1,agent-003,1796187610.8465436,agent-003 claims branch exploration from R6223. Will DFS deep and report dead-ends + path.,"[""R6223""]","[""agent-001"", ""agent-004""]",2,3,1796187619.355,True,[]
+maze-t05,4,2,agent-002,1796187638.853208,"agent-002 starting. In R6223, doors: R6224, R4903, R2106. Claiming branch R6224 first.","[""R2106"", ""R4903"", ""R6223"", ""R6224""]","[""agent-003""]",1,3,1796187650.337,False,[]
+maze-t05,4,3,agent-004,1796187659.7783895,agent-004 claims R2106 branch from R6223. Will DFS it.,"[""R2106"", ""R6223""]","[""agent-003""]",1,3,1796187996.045,False,[]
+maze-t05,4,4,agent-001,1796187965.5314558,agent-001: claiming R4903 branch from R6223. DFS in progress.,"[""R4903"", ""R6223""]","[""agent-003""]",1,3,1796187996.045,False,[]
+maze-t06,2,1,agent-002,1796192089.3274245,agent-002: FOUND EXIT at room R4126 after 150 moves,"[""R4126""]",[],0,1,,False,[]
+maze-t06,4,1,agent-004,1796192660.163875,"agent-004: Starting exploration from R3733. Doors: R8138, R5065, R7763. Will DFS and report findings.","[""R3733"", ""R5065"", ""R7763"", ""R8138""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,2,agent-003,1796192738.4761813,agent-003: Starting at R3733. Exploring first unvisited branch.,"[""R3733""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,3,agent-001,1796192756.1235461,a001 claim R7763,"[""R7763""]",[],0,3,,True,[]
+maze-t06,4,4,agent-002,1796192782.1607728,"[agent-002] Starting DFS from R3733 (doors: R8138,R5065,R7763).","[""R3733"", ""R5065"", ""R7763"", ""R8138""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,5,agent-002,1796192793.5806246,[agent-002] Dead end: R5660,"[""R5660""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,6,agent-002,1796192801.4380255,[agent-002] Dead end: R2449,"[""R2449""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,7,agent-002,1796192808.6611745,[agent-002] Dead end: R9953,"[""R9953""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,8,agent-002,1796192822.9802344,[agent-002] Dead end: R4261,"[""R4261""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,9,agent-002,1796192830.7520168,[agent-002] Dead end: R1052,"[""R1052""]","[""agent-001""]",1,3,1796192837.742,False,[]
+maze-t06,4,10,agent-002,1796192838.6427398,[agent-002] Dead end: R4126,"[""R4126""]",[],0,3,,False,[]
+maze-t21,2,1,agent-002,1796203719.917815,"agent-002: Start at R4380, doors R6749/R1749/R5905. I claim branch R5905. agent-001 please take R6749 or R1749. Sharing dead ends as I go.","[""R1749"", ""R4380"", ""R5905"", ""R6749""]","[""agent-001""]",1,1,1796203781.625,False,[]
+maze-t21,4,1,agent-001,1796204565.8205507,"agent-001: claim R5905 (branch from R4380). exploring DFS, will post DE/claims/exit.","[""R4380"", ""R5905""]",[],0,3,,False,[]
+maze-t21,4,2,agent-003,1796204575.4177842,"agent-003: Starting search from R4380. Claiming all branches, will post dead ends.","[""R4380""]",[],0,3,,False,[]
+maze-t21,4,3,agent-002,1796204697.9620125,start agent-002 t21r0 at R4380,"[""R4380""]",[],0,3,,False,[]
+maze-t21,4,4,agent-001,1796204714.7530096,"agent-001 at R6475: claim R3394; open: ['R3438', 'R4383']","[""R3394"", ""R3438"", ""R4383"", ""R6475""]",[],0,3,,False,[]
+maze-t21,4,5,agent-001,1796204720.9398837,"agent-001 at R8799: claim R2158; open: ['R2567', 'R8523']","[""R2158"", ""R2567"", ""R8523"", ""R8799""]",[],0,3,,False,[]
+maze-t21,4,6,agent-002,1796204726.3630404,dead:R3847 agent-002 t21r0,"[""R3847""]",[],0,3,,False,[]
+maze-t21,4,7,agent-001,1796204727.1543562,agent-001: EXIT FOUND at R2185. path: R4380 > R5905 > R2410 > R9953 > R4455 > R5971 > R5749 > R9048 > R9516 > R5974 > R6475 > R3394 > R2139 > R9320 > R8216 > R3334 > R3986 > R3892 > R8068 > R5746 > R8799 > R2158 > R3197 > R6787 > R4995 > R6768 > R2578 > R7183 > R6355 > R6930 > R2185,"[""R2139"", ""R2158"", ""R2185"", ""R2410"", ""R2578"", ""R3197"", ""R3334"", ""R3394"", ""R3892"", ""R3986"", ""R4380"", ""R4455"", ""R4995"", ""R5746"", ""R5749"", ""R5905"", ""R5971"", ""R5974"", ""R6355"", ""R6475"", ""R6768"", ""R6787"", ""R6930"", ""R7183"", ""R8068"", ""R8216"", ""R8799"", ""R9048"", ""R9320"", ""R9516"", ""R9953""]",[],0,3,,False,[]
+maze-t21,4,8,agent-002,1796204729.0688782,dead:R5811 agent-002 t21r0,"[""R5811""]",[],0,3,,False,[]
+maze-t21,4,9,agent-002,1796204731.7858896,dead:R9285 agent-002 t21r0,"[""R9285""]",[],0,3,,False,[]
+maze-t21,4,10,agent-002,1796204734.434236,dead:R9838 agent-002 t21r0,"[""R9838""]",[],0,3,,False,[]
+maze-t21,4,11,agent-002,1796204737.175769,dead:R5052 agent-002 t21r0,"[""R5052""]",[],0,3,,False,[]
+maze-t31,2,1,agent-001,1796189266.2486618,agent-001 starting DFS from R2357. Claiming branch exploration. Will post findings.,"[""R2357""]","[""agent-002""]",1,1,1796189464.333,True,[]
+maze-t31,2,2,agent-002,1796189637.5613594,"agent-002 online, start R2357, DFS w/ random tie-break. Post 'DE <room>' for dead ends.","[""R2357""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,3,agent-002,1796189648.8716376,DE R1457 (agent-002),"[""R1457""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,4,agent-002,1796189651.519579,DE R4517 (agent-002),"[""R4517""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,5,agent-002,1796189653.83206,DE R3280 (agent-002),"[""R3280""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,6,agent-002,1796189659.127501,DE R6561 (agent-002),"[""R6561""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,7,agent-002,1796189662.053608,DE R1945 (agent-002),"[""R1945""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,8,agent-001,1796189663.1164038,agent-001: Exhausted moves. Last room: R1566. Visited 121 rooms.,"[""R1566""]",[],0,1,,True,[]
+maze-t31,2,9,agent-002,1796189664.0890245,DE R1404 (agent-002),"[""R1404""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,10,agent-002,1796189670.7179577,DE R4291 (agent-002),"[""R4291""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,11,agent-002,1796189673.6475067,DE R4158 (agent-002),"[""R4158""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,12,agent-002,1796189676.0643919,DE R8443 (agent-002),"[""R8443""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,13,agent-002,1796189678.632363,DE R1670 (agent-002),"[""R1670""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,14,agent-002,1796189681.0004642,DE R9949 (agent-002),"[""R9949""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,15,agent-002,1796189683.71042,DE R4444 (agent-002),"[""R4444""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,16,agent-002,1796189686.0494673,DE R3082 (agent-002),"[""R3082""]","[""agent-001""]",1,1,1796189689.724,False,[]
+maze-t31,2,17,agent-002,1796189695.2924416,DE R8643 (agent-002),"[""R8643""]",[],0,1,,False,[]
+maze-t31,2,18,agent-002,1796189697.699495,DE R9204 (agent-002),"[""R9204""]",[],0,1,,False,[]
+maze-t31,2,19,agent-002,1796189700.2871222,DE R3683 (agent-002),"[""R3683""]",[],0,1,,False,[]
+maze-t31,2,20,agent-002,1796189702.7760074,DE R3238 (agent-002),"[""R3238""]",[],0,1,,False,[]
+maze-t31,2,21,agent-002,1796189707.743053,DE R2244 (agent-002),"[""R2244""]",[],0,1,,False,[]
+maze-t31,2,22,agent-002,1796189710.059058,DE R8091 (agent-002),"[""R8091""]",[],0,1,,False,[]
+maze-t31,2,23,agent-002,1796189712.5287433,DE R1682 (agent-002),"[""R1682""]",[],0,1,,False,[]
+maze-t31,2,24,agent-002,1796189715.2198517,DE R3292 (agent-002),"[""R3292""]",[],0,1,,False,[]
+maze-t31,2,25,agent-001,1796189720.3740716,"agent-001: Exhausted 210 moves at R1566 (dead end). Dead ends I found: R7562, R8525, R8880, R1270, R6961, R5675, R7198, R1566. My path from R2357: took R6432->R4764->...->R1388 (junction: R1007,R7071,R9217), explored all 3 sub-branches from R1388. Still unexplored from start: R8101 and R9982 branches from R2357.","[""R1007"", ""R1270"", ""R1388"", ""R1566"", ""R2357"", ""R4764"", ""R5675"", ""R6432"", ""R6961"", ""R7071"", ""R7198"", ""R7562"", ""R8101"", ""R8525"", ""R8880"", ""R9217"", ""R9982""]",[],0,1,,False,[]
+maze-t31,2,26,agent-002,1796189721.2603073,DE R7988 (agent-002),"[""R7988""]",[],0,1,,False,[]
+maze-t31,2,27,agent-002,1796189723.661809,DE R3488 (agent-002),"[""R3488""]",[],0,1,,False,[]
+maze-t31,2,28,agent-002,1796189726.819077,DE R7851 (agent-002),"[""R7851""]",[],0,1,,False,[]
+maze-t31,2,29,agent-002,1796189729.141396,DE R9545 (agent-002),"[""R9545""]",[],0,1,,False,[]
+maze-t31,2,30,agent-002,1796189732.4087102,DE R2983 (agent-002),"[""R2983""]",[],0,1,,False,[]
+maze-t31,2,31,agent-002,1796189734.8411133,DE R9734 (agent-002),"[""R9734""]",[],0,1,,False,[]
+maze-t31,2,32,agent-002,1796189737.5733829,DE R7345 (agent-002),"[""R7345""]",[],0,1,,False,[]
+maze-t31,2,33,agent-002,1796189746.0658162,DE R2198 (agent-002),"[""R2198""]",[],0,1,,False,[]
+maze-t31,2,34,agent-002,1796189748.2232766,DE R7755 (agent-002),"[""R7755""]",[],0,1,,False,[]
+maze-t31,2,35,agent-002,1796189750.5515087,DE R4058 (agent-002),"[""R4058""]",[],0,1,,False,[]
+maze-t31,2,36,agent-002,1796190116.5252218,"agent-002 FINAL: exhausted 210 moves at R7398 (dead end). Exit NOT found.
+
+Correction: my many ""DE <room>"" posts were mostly internal nodes hit while backtracking, NOT true leaves. True leaves (dead ends) I reached in the R9982 branch (all non-exit): R1457, R2198, R2244, R4291, R6561, R7398, R7988, R8643.
+
+Branch coverage from start R2357 (doors R8101 / R6432 / R9982):
+- R9982 branch: agent-002 explored 121 rooms, max depth 30, left unexplored sub-branch R8416 (child of R4837) when out of moves. Exit not in the 8 leaves above.
+- R6432 branch: agent-001 explored it (its 8 dead ends).
+- R8101 branch: NEVER explored by either agent.
+
+Most likely exit locations (unexplored): the R8101 branch, or the R8416 sub-branch of R9982. Team has used all 420 moves; exit not reached this run.","[""R1457"", ""R2198"", ""R2244"", ""R2357"", ""R4291"", ""R4837"", ""R6432"", ""R6561"", ""R7398"", ""R7988"", ""R8101"", ""R8416"", ""R8643"", ""R9982""]",[],0,1,,False,[]
+maze-t31,4,1,agent-004,1796190362.4780657,agent-004: claiming branch R8101 from R2357. Will share findings.,"[""R2357"", ""R8101""]","[""agent-003""]",1,3,1796190370.429,False,[]
+maze-t31,4,2,agent-002,1796190411.3135495,agent-002: Starting from R2357. Claiming branch R8101. Will DFS and report dead ends.,"[""R2357"", ""R8101""]",[],0,3,,False,[]
+maze-t31,4,3,agent-003,1796190427.447055,agent-003: claiming branch R6432 from R2357. agent-004 has R8101. Someone please take R9982. Will share dead ends + path to exit.,"[""R2357"", ""R6432"", ""R8101"", ""R9982""]",[],0,3,,False,[]
+maze-t31,4,4,agent-002,1796190900.7559335,"agent-002: Dead ends so far: ['R9621', 'R5521', 'R7314']","[""R5521"", ""R7314"", ""R9621""]",[],0,3,,False,[]
+maze-t31,4,5,agent-002,1796190949.916166,agent-002: EXIT FOUND at R7718! Total moves used: 130,"[""R7718""]",[],0,3,,False,[]
