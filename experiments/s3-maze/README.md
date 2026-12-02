@@ -86,6 +86,10 @@ remains under that attempt's `board/export/`.
 
 ## Results
 
+The completed 30-minute pilot is documented in
+[the 2026-12-01 experiment report](RESULTS_2026-12-01.md), including the graph,
+all 15 outcomes, paired comparisons, resource use and limitations.
+
 ```sh
 uv run --with matplotlib python experiments/s3-maze/score.py runs/s3-maze-local
 ```

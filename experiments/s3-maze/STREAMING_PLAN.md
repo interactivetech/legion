@@ -260,9 +260,9 @@ a 30-minute search window. Diagnostic smokes do not qualify a six-minute matrix.
   assertions. These are existing environment failures; no Git, credential,
   dataset or test-gating changes were made to bypass them.
 
-The approved plan requires passing checks before pushing. Implementation is
-committed locally, preserving the three earlier local commits; **push is blocked**
-until these baseline checks pass. No experiment, endpoint probe or image build
+At this checkpoint, the approved plan required passing checks before pushing.
+Implementation was committed locally, preserving the three earlier local commits;
+push was blocked until these baseline checks passed. No experiment, endpoint probe or image build
 was launched.
 
 ## Thirty-minute matched matrix enabled
@@ -290,3 +290,20 @@ pending. Streaming regression coverage passes (11 tests). The full suite is
 still blocked by the previously reproduced Git/credential-helper failures; one
 parallel run also hit the previously observed gateway-usage timing failure,
 which passes in isolation. No tests were gated or weakened for these blockers.
+
+## Completed pilot report and publication validation
+
+The completed 15-cell matrix is documented in [RESULTS_2026-12-01.md](RESULTS_2026-12-01.md),
+with the graph and aggregate evidence preserved under `results/2026-12-01/`.
+Four-agent cooperation won 3/3 mazes; the report also preserves the weaker
+two-agent outcome, latency/resource comparisons and the three-maze limitation.
+
+Publication checks passed: **1379 passed, 8 skipped** in the full parallel suite,
+plus Ruff with the existing untracked `runs/` datasets excluded. The system Git
+remains 2.25.1. For validation, Git 2.47.3 was built under `/tmp` and temporarily
+bound over `/usr/bin/git` inside a Bubblewrap mount namespace. This resolves the
+old Git's unsupported `init -b` and environment credential-config behavior in
+tests without changing repository tests, host Git, global configuration or
+dependencies. The six previously failing checks also passed in isolation there.
+No new experiments, endpoint probes or container builds were run to publish
+this report.

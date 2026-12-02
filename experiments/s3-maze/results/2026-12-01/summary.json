@@ -1,0 +1,198 @@
+{
+  "protocol": {
+    "version": 2,
+    "repo": "HuggingFaceSwarms/s3-maze",
+    "revision": "0dfa43b3a7e996f3abdf6fa9286d900dfd128998",
+    "trees": [
+      "maze-t01",
+      "maze-t09",
+      "maze-t17"
+    ],
+    "conditions": [
+      [
+        "solo",
+        1
+      ],
+      [
+        "independent",
+        2
+      ],
+      [
+        "independent",
+        4
+      ],
+      [
+        "cooperative",
+        2
+      ],
+      [
+        "cooperative",
+        4
+      ]
+    ],
+    "search_seconds": 1800,
+    "moves_per_agent": 210,
+    "model": "qwen3.8-27b",
+    "readiness_seconds": 900,
+    "search_turn_seconds": 1860,
+    "model_calls_per_turn": 150,
+    "diagnostic": true,
+    "max_output_tokens": 32768,
+    "request_timeout_seconds": 1200,
+    "reasoning_effort": "low",
+    "worker_turn_seconds": 1980,
+    "run_timeout_seconds": 4200
+  },
+  "paired_trees": [
+    "maze-t01",
+    "maze-t09",
+    "maze-t17"
+  ],
+  "conditions": [
+    {
+      "mode": "solo",
+      "agents": 1,
+      "valid": 3,
+      "paired_success": 0.3333333333333333
+    },
+    {
+      "mode": "independent",
+      "agents": 2,
+      "valid": 3,
+      "paired_success": 0.3333333333333333
+    },
+    {
+      "mode": "independent",
+      "agents": 4,
+      "valid": 3,
+      "paired_success": 0.6666666666666666
+    },
+    {
+      "mode": "cooperative",
+      "agents": 2,
+      "valid": 3,
+      "paired_success": 0.0
+    },
+    {
+      "mode": "cooperative",
+      "agents": 4,
+      "valid": 3,
+      "paired_success": 1.0
+    }
+  ],
+  "infrastructure_failure_attempts": 0,
+  "running_attempts": 0,
+  "interpretation": "Exploratory paired pilot on three trees, not a significance test. Larger teams receive more moves and inference; compare cooperation against independent teams of the same size.",
+  "scaling_comparisons": [
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "independent",
+        "agents": 2
+      },
+      "paired_trees": 3,
+      "candidate_only_wins": 1,
+      "baseline_only_wins": 1,
+      "both_win": 0,
+      "both_lose": 1,
+      "success_delta": 0.0,
+      "mean_baseline_exit_seconds_both_win": null,
+      "mean_candidate_exit_seconds_both_win": null
+    },
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "independent",
+        "agents": 4
+      },
+      "paired_trees": 3,
+      "candidate_only_wins": 1,
+      "baseline_only_wins": 0,
+      "both_win": 1,
+      "both_lose": 1,
+      "success_delta": 0.3333333333333333,
+      "mean_baseline_exit_seconds_both_win": 66.91827654838562,
+      "mean_candidate_exit_seconds_both_win": 211.82569098472595
+    },
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 2
+      },
+      "paired_trees": 3,
+      "candidate_only_wins": 0,
+      "baseline_only_wins": 1,
+      "both_win": 0,
+      "both_lose": 2,
+      "success_delta": -0.3333333333333333,
+      "mean_baseline_exit_seconds_both_win": null,
+      "mean_candidate_exit_seconds_both_win": null
+    },
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 4
+      },
+      "paired_trees": 3,
+      "candidate_only_wins": 2,
+      "baseline_only_wins": 0,
+      "both_win": 1,
+      "both_lose": 0,
+      "success_delta": 0.6666666666666666,
+      "mean_baseline_exit_seconds_both_win": 66.91827654838562,
+      "mean_candidate_exit_seconds_both_win": 781.7615258693695
+    }
+  ],
+  "cooperation_comparisons": [
+    {
+      "baseline": {
+        "mode": "independent",
+        "agents": 2
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 2
+      },
+      "paired_trees": 3,
+      "candidate_only_wins": 0,
+      "baseline_only_wins": 1,
+      "both_win": 0,
+      "both_lose": 2,
+      "success_delta": -0.3333333333333333,
+      "mean_baseline_exit_seconds_both_win": null,
+      "mean_candidate_exit_seconds_both_win": null
+    },
+    {
+      "baseline": {
+        "mode": "independent",
+        "agents": 4
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 4
+      },
+      "paired_trees": 3,
+      "candidate_only_wins": 1,
+      "baseline_only_wins": 0,
+      "both_win": 2,
+      "both_lose": 0,
+      "success_delta": 0.3333333333333333,
+      "mean_baseline_exit_seconds_both_win": 266.7790777683258,
+      "mean_candidate_exit_seconds_both_win": 577.4590103626251
+    }
+  ]
+}

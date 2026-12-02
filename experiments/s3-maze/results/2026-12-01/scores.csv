@@ -1,0 +1,16 @@
+tree,mode,agents,attempt,outcome,score,search_seconds,exit_seconds,total_moves,unique_rooms,overlapping_rooms,tokens_input,tokens_output,tokens_cacheRead,board_posts,duration_s,execution_reliability
+maze-t01,cooperative,2,0,loss,0,1800,,420,130,110,314135,9433,0,4,547.8162865638733,no_errors_observed
+maze-t01,cooperative,4,0,win,1,1800,561.3716883659363,30,30,0,96092,28190,0,3,813.1940305233002,no_errors_observed
+maze-t01,independent,2,0,win,1,1800,75.61887741088867,40,40,0,31452,4783,0,0,238.8651294708252,no_errors_observed
+maze-t01,independent,4,0,deadline_loss,0,1800,,840,280,106,396305,86769,0,0,2036.6787769794464,no_errors_observed
+maze-t01,solo,1,0,loss,0,1800,,210,30,0,59914,10728,0,0,420.2291967868805,no_errors_observed
+maze-t09,cooperative,2,0,loss,0,1800,,420,216,1,402686,44168,0,4,1173.2918400764465,no_errors_observed
+maze-t09,cooperative,4,0,win,1,1800,373.15649485588074,188,120,0,90136,17742,0,5,614.230420589447,no_errors_observed
+maze-t09,independent,2,0,loss,0,1800,,420,120,10,101438,12522,0,0,540.0207252502441,no_errors_observed
+maze-t09,independent,4,0,win,1,1800,321.73246455192566,342,183,7,58811,14946,0,0,533.3840246200562,no_errors_observed
+maze-t09,solo,1,0,loss,0,1800,,210,30,0,40138,4128,0,0,282.284539937973,no_errors_observed
+maze-t17,cooperative,2,0,loss,0,1800,,420,218,0,651516,49939,0,30,1332.7218656539917,no_errors_observed
+maze-t17,cooperative,4,0,win,1,1800,781.7615258693695,276,176,0,127948,36409,0,5,1022.2388141155243,no_errors_observed
+maze-t17,independent,2,0,loss,0,1800,,420,240,0,55598,15068,0,0,511.42265939712524,no_errors_observed
+maze-t17,independent,4,0,win,1,1800,211.82569098472595,305,140,0,69001,16687,0,0,561.5354557037354,no_errors_observed
+maze-t17,solo,1,0,win,1,1800,66.91827654838562,30,30,0,14750,2877,0,0,189.11903762817383,no_errors_observed
