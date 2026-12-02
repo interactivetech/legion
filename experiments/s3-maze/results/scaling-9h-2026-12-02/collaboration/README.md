@@ -1,20 +1,8 @@
 # Message-board collaboration audit — s3-maze, 2026-12-02
 
-This report asks whether agents shared information, whether teammates received
-it, and whether they used it to search more effectively. The saved logs show
-some useful information sharing and some failures after information was received.
-Posting many messages does not by itself show that a team collaborated well.
-
-An **agent** is one AI teammate searching its own copy of the maze. A **post** is
-one message it puts on the team's shared message board. A **run** is one team's
-attempt at one maze. **Cooperative** teams can use the board and are instructed
-to coordinate; **independent** teams search without a board.
-
-The key distinction throughout this report is **received versus used**. If the
-logs contain a board response with a post in it, we know that the recipient was
-shown that post. We do not automatically know that it understood or used it.
-If that response is missing from the logs, we do not know whether the post was
-seen: a script might have read it without saving the response in the conversation.
+The saved run supports a partial **post → exposure → decision → action → outcome**
+audit. It shows both useful information transfer and failures after information
+was received. Board volume alone does not measure effective collaboration.
 
 This is an observational follow-up to the [study results](../README.md), covering
 12 cooperative runs (six two-agent and six four-agent teams, 36 agent slots).
@@ -23,12 +11,6 @@ matched mazes at each size for descriptive comparisons. No new experiment or
 model request was launched for this audit.
 
 ## What the existing evidence can establish
-
-This first table is a guide to what we could measure:
-
-- **Requested measure:** the question we wanted to answer about collaboration.
-- **Result or available evidence:** what we found in the saved messages and moves.
-- **Limit:** what that evidence does not tell us, or why the result is incomplete.
 
 | Requested measure | Result or available evidence | Limit |
 |---|---|---|
@@ -76,103 +58,25 @@ proxies, not precise cognition times; assistant message timestamps mark creation
 rather than completion of generation. There were no negative post-to-observed-
 exposure delays in the recovered data.
 
-### How to read the run table
+| Maze | Agents | Outcome | In-window posts | Posts with observed peer reader | Distinct post/peer deliveries | Largest author's post share | Normalized posting HHI |
+|---|---:|---|---:|---:|---:|---:|---:|
+| maze-t03 | 2 | loss | 5 | 3 | 3 | 60.0% | 0.040 |
+| maze-t03 | 4 | loss | 11 | 9 | 20 | 27.3% | 0.008 |
+| maze-t04 | 2 | win | 3 | 0 | 0 | 66.7% | 0.111 |
+| maze-t04 | 4 | loss | 9 | 7 | 17 | 33.3% | 0.012 |
+| maze-t05 | 2 | deadline_loss | 36 | 27 | 27 | 72.2% | 0.198 |
+| maze-t05 | 4 | win | 4 | 4 | 5 | 25.0% | 0.000 |
+| maze-t06 | 2 | win | 1 | 0 | 0 | 100.0% | 1.000 |
+| maze-t06 | 4 | win | 10 | 8 | 8 | 70.0% | 0.360 |
+| maze-t21 | 2 | win | 1 | 1 | 1 | 100.0% | 1.000 |
+| maze-t21 | 4 | win | 11 | 0 | 0 | 54.5% | 0.251 |
+| maze-t31 | 2 | loss | 36 | 15 | 15 | 91.7% | 0.694 |
+| maze-t31 | 4 | win | 5 | 1 | 1 | 60.0% | 0.253 |
 
-**Every row below is cooperative mode.** Independent agents have no message board
-and are included only in the later exploration-overlap comparison.
-
-Each row describes one team's attempt at one maze. The columns mean:
-
-- **Maze:** the name of the task, such as `maze-t03`. Matching names mean the
-  teams searched the same maze layout.
-- **Team:** the collaboration mode and number of agents. `Cooperative 2` means
-  two agents that could share messages and were instructed to coordinate.
-- **Outcome:** whether the team found the exit. `Exit found` means at least one
-  agent reached the verified exit. `No exit found` means the attempt finished
-  without finding it. `Search deadline reached` means the search reached its
-  time limit without finding the exit.
-- **Posts sent:** the number of different messages the team posted during the
-  counted search period. That period starts when the search prompt is sent and
-  ends when stopping is requested or the 30-minute limit is reached, whichever
-  happens first. Later cleanup messages are excluded.
-- **Posts returned to a teammate:** how many of those posts we can confirm were
-  included in a saved board response to another agent. A post counts once here,
-  whether one or several teammates received it. Reading your own post does not
-  count. **A zero means no saved evidence of teammate delivery, not proof that
-  nobody saw the posts.**
-- **Unique post–teammate pairs:** how many different combinations of a post and
-  a receiving teammate we can confirm. For example, if agent A's post reaches
-  agents B and C, that is one delivered post in the previous column and two
-  pairs here: post–B and post–C. If B receives the same post again, the pair
-  still counts only once. This column counts neither read requests nor how
-  many times someone reread a post.
-
-**First-row example — `maze-t03`, cooperative two-agent team:** the agents sent
-five posts. Three of those posts appeared in a board response returned to the
-other agent. With only one possible teammate per author, that also gives three
-unique post–teammate pairs. **At least three of the five posts reached a teammate;
-whether the remaining two were seen is unknown.** A script could have read them
-without saving a board response. The team did not find the exit. Delivery alone
-does not tell us whether the recipient understood or used a post.
-
-| Maze | Team | Outcome | Posts sent | Posts returned to a teammate | Unique post–teammate pairs |
-|---|---|---|---:|---:|---:|
-| maze-t03 | Cooperative 2 | No exit found | 5 | 3 | 3 |
-| maze-t03 | Cooperative 4 | No exit found | 11 | 9 | 20 |
-| maze-t04 | Cooperative 2 | Exit found | 3 | 0 | 0 |
-| maze-t04 | Cooperative 4 | No exit found | 9 | 7 | 17 |
-| maze-t05 | Cooperative 2 | Search deadline reached | 36 | 27 | 27 |
-| maze-t05 | Cooperative 4 | Exit found | 4 | 4 | 5 |
-| maze-t06 | Cooperative 2 | Exit found | 1 | 0 | 0 |
-| maze-t06 | Cooperative 4 | Exit found | 10 | 8 | 8 |
-| maze-t21 | Cooperative 2 | Exit found | 1 | 1 | 1 |
-| maze-t21 | Cooperative 4 | Exit found | 11 | 0 | 0 |
-| maze-t31 | Cooperative 2 | No exit found | 36 | 15 | 15 |
-| maze-t31 | Cooperative 4 | Exit found | 5 | 1 | 1 |
-
-### Who wrote the posts?
-
-These measures describe who wrote the messages. They do not establish whose
-ideas were most useful or who led the team. The columns mean:
-
-- **Maze:** the task name, with the same meaning as in the previous table.
-- **Team:** the collaboration mode and number of agents, with the same meaning
-  as in the previous table.
-- **Busiest author's share of posts:** the percentage of the team's counted
-  posts written by its most frequent poster. For example, 60% means one agent
-  wrote three out of five posts. A high share means one agent did most of the
-  posting; it does not mean that agent supplied most of the useful information.
-- **Posting concentration (0–1):** a summary of how evenly the whole team
-  divided the posting. A value of 0 means every agent posted the same amount;
-  1 means a single agent wrote all posts. Values near 0 indicate a more even
-  split. Agents that wrote nothing are included in this calculation. This is
-  a posting measure, not a collaboration-quality score.
-
-**First-row example:** one agent wrote three of the five posts (60%); the other
-wrote two (40%). That is close to an even split, giving a concentration of 0.040.
-Concentration ranges from **0 = equal posting shares** to **1 = one agent wrote
-all posts**. It is a different measure from how many posts reached a teammate.
-
-| Maze | Team | Busiest author's share of posts | Posting concentration (0–1) |
-|---|---|---:|---:|
-| maze-t03 | Cooperative 2 | 60.0% | 0.040 |
-| maze-t03 | Cooperative 4 | 27.3% | 0.008 |
-| maze-t04 | Cooperative 2 | 66.7% | 0.111 |
-| maze-t04 | Cooperative 4 | 33.3% | 0.012 |
-| maze-t05 | Cooperative 2 | 72.2% | 0.198 |
-| maze-t05 | Cooperative 4 | 25.0% | 0.000 |
-| maze-t06 | Cooperative 2 | 100.0% | 1.000 |
-| maze-t06 | Cooperative 4 | 70.0% | 0.360 |
-| maze-t21 | Cooperative 2 | 100.0% | 1.000 |
-| maze-t21 | Cooperative 4 | 54.5% | 0.251 |
-| maze-t31 | Cooperative 2 | 91.7% | 0.694 |
-| maze-t31 | Cooperative 4 | 60.0% | 0.253 |
-
-For the exact calculation, posting concentration is normalized HHI:
-`(sum(author_share²) − 1/N) / (1 − 1/N)`. Here `N` is the team size, and an
-`author_share` is that agent's fraction of posts: three out of five is 0.6.
-The JSON also records how many post–teammate pairs came from each author. That
-shows whose messages we can confirm were delivered, not whose advice was used.
+Normalized HHI is `(sum(author_share²) − 1/N) / (1 − 1/N)`, with all N team slots
+in the denominator, including non-posters: zero indicates equal posting shares;
+one indicates a single author. Recipient delivery credit is also stored per
+source author in the JSON. It measures observed distribution, not adoption.
 
 ![Captured post readership and cross-agent exploration overlap](utilization.png)
 
@@ -266,28 +170,6 @@ the start. Cross-agent room overlap is
 `(sum of agent set sizes − size of team union) / sum of agent set sizes`.
 Within-agent backtracking is not counted by this metric. Undirected-edge overlap
 and first-branch allocations are also recorded in the JSON.
-
-The columns below mean:
-
-- **Condition:** whether agents searched independently or cooperatively, and
-  the team size. `independent 4` means four agents searching without a board.
-  Each row combines all six mazes for that setup.
-- **Excess cross-agent room entries:** the extra counts caused by different
-  agents visiting the same room. A room visited by two agents contributes one
-  extra count; a room visited by three agents contributes two. One agent's
-  repeat visits to a room do not add extra counts here.
-- **Sum of agent-unique rooms:** count the different rooms each agent visited,
-  then add those counts together. A room visited by two agents counts once for
-  each of them. The starting room is excluded.
-- **Overlap:** the extra counts in the second column divided by the total in
-  the third, expressed as a percentage. A higher percentage means more overlap
-  between agents' explored rooms. Some overlap is necessary to travel through
-  shared corridors; it is not automatically wasted work.
-
-**Example:** if A visits 10 different rooms and B visits the same 10, their
-separate room counts add to 20. The team visited only 10 different rooms, so
-there are 10 extra counts and overlap is `10 / 20 = 50%`. This does not mean
-half their moves were wasted: moves and unique-room counts are different.
 
 | Condition | Excess cross-agent room entries | Sum of agent-unique rooms | Overlap |
 |---|---:|---:|---:|
@@ -394,3 +276,83 @@ all agents before the final synthesis. Artifact links, SVG XML and figure layout
 were checked. Source lint and `git diff --check` passed. The full parallel suite
 passed with **1379 passed, 8 skipped**, using the same temporary Git 2.47.1 mount
 namespace described in the [study validation notes](../../../README.md).
+
+## Plain-English guide to the tables
+
+An **agent** is one AI teammate. A **post** is one message it writes on the shared
+board. A **run** is one team's attempt at one maze. A **peer** is another agent
+on that team. Receiving a post does not establish that the agent understood or
+used it. If the saved logs do not show receipt, whether it was seen is unknown.
+
+### “What the existing evidence can establish” table
+
+- **Requested measure:** the question we wanted to answer about collaboration.
+- **Result or available evidence:** what the saved posts, responses and maze
+  moves let us measure or demonstrate.
+- **Limit:** what we cannot conclude from that evidence, or what is missing.
+
+### Per-maze message-board table
+
+**Every row in this table is a cooperative team.** These agents could use the
+board and were instructed to coordinate. Independent teams had no board; they
+appear in the later exploration-overlap table.
+
+- **Maze:** the task name, such as `maze-t03`. Matching names mean teams searched
+  the same maze layout.
+- **Agents:** the number of agents on that cooperative team. `2` means two
+  teammates; `4` means four.
+- **Outcome:** `win` means at least one agent reached the verified exit. `loss`
+  means the attempt finished without finding it. `deadline_loss` means the
+  search reached its time limit without finding the exit.
+- **In-window posts:** the number of different messages posted during the
+  counted search period. That period starts with the timed search and ends
+  when stopping is requested or the 30-minute limit is reached, whichever
+  happens first. Later cleanup posts are excluded.
+- **Posts with observed peer reader:** how many posts appeared in a saved board
+  response returned to someone other than their author. Each post counts once,
+  even if several teammates received it. Self-reads do not count. This confirms
+  that the content was returned, not that it was understood or used. **A zero
+  means we found no saved evidence of peer receipt; it does not prove nobody
+  saw the posts.** Scripts sometimes read without saving the board response.
+- **Distinct post/peer deliveries:** count each different combination of a post
+  and the teammate who received it. One post returned to three teammates counts
+  as one post in the previous column and three deliveries here. Returning that
+  same post to the same teammate again does not add another delivery. This is
+  not the number of read requests or repeated reads.
+- **Largest author's post share:** the percentage of counted posts written by
+  the most frequent poster. For example, 60% means one agent wrote three of
+  five posts. It measures posting volume, not whose ideas were most useful.
+- **Normalized posting HHI:** a number describing how evenly posting was
+  divided across the team. `0` means everyone posted equally; `1` means one
+  agent wrote every post. Values near zero mean a more even split. Agents who
+  posted nothing are included. It is not a collaboration-quality score.
+
+**First-row example:** on `maze-t03`, the cooperative two-agent team posted five
+messages and did not find the exit. Three messages appeared in saved responses
+to the other agent, giving three distinct post/peer deliveries. **At least three
+of five messages reached a teammate; whether the other two were seen is unknown.**
+One agent wrote three posts and the other wrote two, so the largest share is 60%
+and the posting concentration is 0.040, close to an even split.
+
+### Exploration-overlap table
+
+- **Condition:** whether agents searched independently or cooperatively, and
+  the team size. `independent 4` means four agents searching without a board;
+  `cooperative 4` means four agents with a board and coordination instructions.
+  Each row combines all six mazes for that setup.
+- **Excess cross-agent room entries:** the extra counts caused by different
+  agents visiting the same room. A room visited by two agents contributes one
+  extra count; a room visited by three contributes two. Repeated visits by the
+  same agent do not add extra counts here.
+- **Sum of agent-unique rooms:** count the different rooms each agent visited,
+  then add those counts. A room visited by two agents counts once for each of
+  them. The starting room is excluded.
+- **Overlap:** the extra counts in the second column divided by the total in
+  the third, shown as a percentage. A higher percentage means more overlap
+  between agents' explored rooms. Shared corridors can make some overlap
+  necessary, so this is not a direct measure of wasted moves.
+
+For example, if A visits 10 different rooms and B visits the same 10, their
+separate counts add to 20. The team visited only 10 different rooms, leaving
+10 extra counts. Overlap is therefore `10 / 20 = 50%`. This counts shared rooms,
+not repeated moves or work proven avoidable.
