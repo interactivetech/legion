@@ -446,3 +446,6 @@ Validation on 2026-12-01:
 - The actual manual preview qualified `runs/s3-maze-live` and left
   `runs/s3-maze-9h-v1` absent. No images were prepared, no experiment was launched,
   and the model endpoint was not probed during implementation.
+
+The nine-hour follow-up results are recorded in the [2026-12-02 results report](results/scaling-9h-2026-12-02/README.md)
+with the matched-cohort graph and portable scoring tables.

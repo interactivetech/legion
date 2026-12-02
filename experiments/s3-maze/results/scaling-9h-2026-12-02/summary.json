@@ -1,0 +1,661 @@
+{
+  "protocol": {
+    "version": 2,
+    "repo": "HuggingFaceSwarms/s3-maze",
+    "revision": "0dfa43b3a7e996f3abdf6fa9286d900dfd128998",
+    "diagnostic": true,
+    "model": "qwen3.8-27b",
+    "endpoint": "http://100.36.106.121:8001/v1",
+    "context_window": 262144,
+    "reasoning_effort": "low",
+    "max_output_tokens": 32768,
+    "request_timeout_seconds": 1200,
+    "search_seconds": 1800,
+    "moves_per_agent": 210,
+    "readiness_seconds": 900,
+    "search_turn_seconds": 1860,
+    "model_calls_per_turn": 150,
+    "worker_turn_seconds": 1980,
+    "run_timeout_seconds": 4200,
+    "study": "scaling-9h-v1",
+    "trees": [
+      "maze-t04",
+      "maze-t05",
+      "maze-t31",
+      "maze-t06",
+      "maze-t03",
+      "maze-t21"
+    ],
+    "conditions": [
+      [
+        "solo",
+        1
+      ],
+      [
+        "independent",
+        2
+      ],
+      [
+        "independent",
+        4
+      ],
+      [
+        "cooperative",
+        2
+      ],
+      [
+        "cooperative",
+        4
+      ]
+    ]
+  },
+  "study": {
+    "name": "scaling-9h-v1",
+    "selection_seed": 93417,
+    "trees": [
+      "maze-t04",
+      "maze-t05",
+      "maze-t31",
+      "maze-t06",
+      "maze-t03",
+      "maze-t21"
+    ],
+    "conditions": [
+      [
+        "solo",
+        1
+      ],
+      [
+        "independent",
+        2
+      ],
+      [
+        "independent",
+        4
+      ],
+      [
+        "cooperative",
+        2
+      ],
+      [
+        "cooperative",
+        4
+      ]
+    ],
+    "extension": {
+      "trees": [
+        "maze-t04",
+        "maze-t05"
+      ],
+      "conditions": [
+        [
+          "independent",
+          8
+        ],
+        [
+          "cooperative",
+          8
+        ]
+      ]
+    },
+    "engineering": {
+      "tree": "maze-t32",
+      "agents": 8,
+      "minimum_remaining_seconds": 7200,
+      "search_seconds": 300,
+      "allowance_seconds": 1500
+    },
+    "budget_minutes": 540,
+    "admission_seconds": 2880,
+    "protocol": {
+      "version": 2,
+      "repo": "HuggingFaceSwarms/s3-maze",
+      "revision": "0dfa43b3a7e996f3abdf6fa9286d900dfd128998",
+      "diagnostic": true,
+      "model": "qwen3.8-27b",
+      "endpoint": "http://100.36.106.121:8001/v1",
+      "context_window": 262144,
+      "reasoning_effort": "low",
+      "max_output_tokens": 32768,
+      "request_timeout_seconds": 1200,
+      "search_seconds": 1800,
+      "moves_per_agent": 210,
+      "readiness_seconds": 900,
+      "search_turn_seconds": 1860,
+      "model_calls_per_turn": 150,
+      "worker_turn_seconds": 1980,
+      "run_timeout_seconds": 4200
+    }
+  },
+  "primary_complete": false,
+  "primary_expected_runs": 30,
+  "primary_valid_runs": 29,
+  "primary_comparison": {
+    "baseline": {
+      "mode": "solo",
+      "agents": 1
+    },
+    "candidate": {
+      "mode": "cooperative",
+      "agents": 4
+    },
+    "paired_trees": 5,
+    "candidate_only_wins": 4,
+    "baseline_only_wins": 1,
+    "both_win": 0,
+    "joint_success_timing_pairs": 0,
+    "both_lose": 0,
+    "success_delta": 0.6,
+    "mean_baseline_exit_seconds_both_win": null,
+    "mean_candidate_exit_seconds_both_win": null,
+    "exact_mcnemar_two_sided_p": null,
+    "confirmatory_eligible": false
+  },
+  "conditions": [
+    {
+      "mode": "solo",
+      "agents": 1,
+      "wins": 1,
+      "n": 5,
+      "expected_n": 6,
+      "partial": true,
+      "success_rate": 0.2,
+      "wilson_95": [
+        0.03622410863243014,
+        0.6244653702374747
+      ]
+    },
+    {
+      "mode": "independent",
+      "agents": 2,
+      "wins": 2,
+      "n": 6,
+      "expected_n": 6,
+      "partial": false,
+      "success_rate": 0.3333333333333333,
+      "wilson_95": [
+        0.09677141110578041,
+        0.700006684861608
+      ]
+    },
+    {
+      "mode": "independent",
+      "agents": 4,
+      "wins": 2,
+      "n": 6,
+      "expected_n": 6,
+      "partial": false,
+      "success_rate": 0.3333333333333333,
+      "wilson_95": [
+        0.09677141110578041,
+        0.700006684861608
+      ]
+    },
+    {
+      "mode": "cooperative",
+      "agents": 2,
+      "wins": 3,
+      "n": 6,
+      "expected_n": 6,
+      "partial": false,
+      "success_rate": 0.5,
+      "wilson_95": [
+        0.1876163064826506,
+        0.8123836935173494
+      ]
+    },
+    {
+      "mode": "cooperative",
+      "agents": 4,
+      "wins": 4,
+      "n": 6,
+      "expected_n": 6,
+      "partial": false,
+      "success_rate": 0.6666666666666666,
+      "wilson_95": [
+        0.299993315138392,
+        0.9032285888942195
+      ]
+    }
+  ],
+  "paired_trees": [
+    "maze-t04",
+    "maze-t05",
+    "maze-t31",
+    "maze-t06",
+    "maze-t21"
+  ],
+  "matched_conditions": [
+    {
+      "mode": "solo",
+      "agents": 1,
+      "wins": 1,
+      "n": 5,
+      "expected_n": 5,
+      "partial": false,
+      "success_rate": 0.2,
+      "wilson_95": [
+        0.03622410863243014,
+        0.6244653702374747
+      ]
+    },
+    {
+      "mode": "independent",
+      "agents": 2,
+      "wins": 1,
+      "n": 5,
+      "expected_n": 5,
+      "partial": false,
+      "success_rate": 0.2,
+      "wilson_95": [
+        0.03622410863243014,
+        0.6244653702374747
+      ]
+    },
+    {
+      "mode": "independent",
+      "agents": 4,
+      "wins": 1,
+      "n": 5,
+      "expected_n": 5,
+      "partial": false,
+      "success_rate": 0.2,
+      "wilson_95": [
+        0.03622410863243014,
+        0.6244653702374747
+      ]
+    },
+    {
+      "mode": "cooperative",
+      "agents": 2,
+      "wins": 3,
+      "n": 5,
+      "expected_n": 5,
+      "partial": false,
+      "success_rate": 0.6,
+      "wilson_95": [
+        0.2307242812760128,
+        0.882379225767352
+      ]
+    },
+    {
+      "mode": "cooperative",
+      "agents": 4,
+      "wins": 4,
+      "n": 5,
+      "expected_n": 5,
+      "partial": false,
+      "success_rate": 0.8,
+      "wilson_95": [
+        0.37553462976252533,
+        0.9637758913675698
+      ]
+    }
+  ],
+  "cooperation_comparisons": [
+    {
+      "baseline": {
+        "mode": "independent",
+        "agents": 2
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 2
+      },
+      "paired_trees": 6,
+      "candidate_only_wins": 2,
+      "baseline_only_wins": 1,
+      "both_win": 1,
+      "joint_success_timing_pairs": 1,
+      "both_lose": 2,
+      "success_delta": 0.16666666666666666,
+      "mean_baseline_exit_seconds_both_win": 170.3393955230713,
+      "mean_candidate_exit_seconds_both_win": 421.84736585617065
+    },
+    {
+      "baseline": {
+        "mode": "independent",
+        "agents": 4
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 4
+      },
+      "paired_trees": 6,
+      "candidate_only_wins": 3,
+      "baseline_only_wins": 1,
+      "both_win": 1,
+      "joint_success_timing_pairs": 1,
+      "both_lose": 1,
+      "success_delta": 0.3333333333333333,
+      "mean_baseline_exit_seconds_both_win": 330.88981580734253,
+      "mean_candidate_exit_seconds_both_win": 618.5329265594482
+    }
+  ],
+  "scaling_comparisons": [
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "independent",
+        "agents": 2
+      },
+      "paired_trees": 5,
+      "candidate_only_wins": 0,
+      "baseline_only_wins": 0,
+      "both_win": 1,
+      "joint_success_timing_pairs": 1,
+      "both_lose": 4,
+      "success_delta": 0.0,
+      "mean_baseline_exit_seconds_both_win": 220.02822136878967,
+      "mean_candidate_exit_seconds_both_win": 170.3393955230713
+    },
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "independent",
+        "agents": 4
+      },
+      "paired_trees": 5,
+      "candidate_only_wins": 1,
+      "baseline_only_wins": 1,
+      "both_win": 0,
+      "joint_success_timing_pairs": 0,
+      "both_lose": 3,
+      "success_delta": 0.0,
+      "mean_baseline_exit_seconds_both_win": null,
+      "mean_candidate_exit_seconds_both_win": null
+    },
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 2
+      },
+      "paired_trees": 5,
+      "candidate_only_wins": 2,
+      "baseline_only_wins": 0,
+      "both_win": 1,
+      "joint_success_timing_pairs": 1,
+      "both_lose": 2,
+      "success_delta": 0.4,
+      "mean_baseline_exit_seconds_both_win": 220.02822136878967,
+      "mean_candidate_exit_seconds_both_win": 421.84736585617065
+    },
+    {
+      "baseline": {
+        "mode": "solo",
+        "agents": 1
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 4
+      },
+      "paired_trees": 5,
+      "candidate_only_wins": 4,
+      "baseline_only_wins": 1,
+      "both_win": 0,
+      "joint_success_timing_pairs": 0,
+      "both_lose": 0,
+      "success_delta": 0.6,
+      "mean_baseline_exit_seconds_both_win": null,
+      "mean_candidate_exit_seconds_both_win": null
+    }
+  ],
+  "extension": {
+    "expected_trees": [
+      "maze-t04",
+      "maze-t05"
+    ],
+    "paired_trees": [],
+    "partial": true,
+    "conditions": [
+      {
+        "mode": "solo",
+        "agents": 1,
+        "wins": 0,
+        "n": 0,
+        "expected_n": 0,
+        "partial": false,
+        "success_rate": null,
+        "wilson_95": null
+      },
+      {
+        "mode": "independent",
+        "agents": 2,
+        "wins": 0,
+        "n": 0,
+        "expected_n": 0,
+        "partial": false,
+        "success_rate": null,
+        "wilson_95": null
+      },
+      {
+        "mode": "independent",
+        "agents": 4,
+        "wins": 0,
+        "n": 0,
+        "expected_n": 0,
+        "partial": false,
+        "success_rate": null,
+        "wilson_95": null
+      },
+      {
+        "mode": "cooperative",
+        "agents": 2,
+        "wins": 0,
+        "n": 0,
+        "expected_n": 0,
+        "partial": false,
+        "success_rate": null,
+        "wilson_95": null
+      },
+      {
+        "mode": "cooperative",
+        "agents": 4,
+        "wins": 0,
+        "n": 0,
+        "expected_n": 0,
+        "partial": false,
+        "success_rate": null,
+        "wilson_95": null
+      },
+      {
+        "mode": "independent",
+        "agents": 8,
+        "wins": 0,
+        "n": 0,
+        "expected_n": 0,
+        "partial": false,
+        "success_rate": null,
+        "wilson_95": null
+      },
+      {
+        "mode": "cooperative",
+        "agents": 8,
+        "wins": 0,
+        "n": 0,
+        "expected_n": 0,
+        "partial": false,
+        "success_rate": null,
+        "wilson_95": null
+      }
+    ],
+    "cooperation_comparison": {
+      "baseline": {
+        "mode": "independent",
+        "agents": 8
+      },
+      "candidate": {
+        "mode": "cooperative",
+        "agents": 8
+      },
+      "paired_trees": 0,
+      "candidate_only_wins": 0,
+      "baseline_only_wins": 0,
+      "both_win": 0,
+      "joint_success_timing_pairs": 0,
+      "both_lose": 0,
+      "success_delta": null,
+      "mean_baseline_exit_seconds_both_win": null,
+      "mean_candidate_exit_seconds_both_win": null
+    }
+  },
+  "recorded_metrics": [
+    {
+      "mode": "solo",
+      "agents": 1,
+      "attempts": 6,
+      "scored_runs": 5,
+      "recorded_totals": {
+        "total_moves": 1210,
+        "board_posts": 0,
+        "tokens_input": 515866,
+        "tokens_output": 71595,
+        "tokens_cacheRead": 0
+      },
+      "runs_with_recorded_metric": {
+        "total_moves": 6,
+        "board_posts": 6,
+        "tokens_input": 6,
+        "tokens_output": 6,
+        "tokens_cacheRead": 6
+      }
+    },
+    {
+      "mode": "independent",
+      "agents": 2,
+      "attempts": 6,
+      "scored_runs": 6,
+      "recorded_totals": {
+        "total_moves": 2400,
+        "board_posts": 0,
+        "tokens_input": 643965,
+        "tokens_output": 89784,
+        "tokens_cacheRead": 0
+      },
+      "runs_with_recorded_metric": {
+        "total_moves": 6,
+        "board_posts": 6,
+        "tokens_input": 6,
+        "tokens_output": 6,
+        "tokens_cacheRead": 6
+      }
+    },
+    {
+      "mode": "independent",
+      "agents": 4,
+      "attempts": 6,
+      "scored_runs": 6,
+      "recorded_totals": {
+        "total_moves": 4398,
+        "board_posts": 0,
+        "tokens_input": 3406088,
+        "tokens_output": 248254,
+        "tokens_cacheRead": 0
+      },
+      "runs_with_recorded_metric": {
+        "total_moves": 6,
+        "board_posts": 6,
+        "tokens_input": 6,
+        "tokens_output": 6,
+        "tokens_cacheRead": 6
+      }
+    },
+    {
+      "mode": "cooperative",
+      "agents": 2,
+      "attempts": 6,
+      "scored_runs": 6,
+      "recorded_totals": {
+        "total_moves": 1535,
+        "board_posts": 97,
+        "tokens_input": 1514115,
+        "tokens_output": 185147,
+        "tokens_cacheRead": 0
+      },
+      "runs_with_recorded_metric": {
+        "total_moves": 6,
+        "board_posts": 6,
+        "tokens_input": 6,
+        "tokens_output": 6,
+        "tokens_cacheRead": 6
+      }
+    },
+    {
+      "mode": "cooperative",
+      "agents": 4,
+      "attempts": 6,
+      "scored_runs": 6,
+      "recorded_totals": {
+        "total_moves": 2798,
+        "board_posts": 50,
+        "tokens_input": 1854695,
+        "tokens_output": 217717,
+        "tokens_cacheRead": 0
+      },
+      "runs_with_recorded_metric": {
+        "total_moves": 6,
+        "board_posts": 6,
+        "tokens_input": 6,
+        "tokens_output": 6,
+        "tokens_cacheRead": 6
+      }
+    },
+    {
+      "mode": "independent",
+      "agents": 8,
+      "attempts": 0,
+      "scored_runs": 0,
+      "recorded_totals": {
+        "total_moves": 0,
+        "board_posts": 0,
+        "tokens_input": 0,
+        "tokens_output": 0,
+        "tokens_cacheRead": 0
+      },
+      "runs_with_recorded_metric": {
+        "total_moves": 0,
+        "board_posts": 0,
+        "tokens_input": 0,
+        "tokens_output": 0,
+        "tokens_cacheRead": 0
+      }
+    },
+    {
+      "mode": "cooperative",
+      "agents": 8,
+      "attempts": 0,
+      "scored_runs": 0,
+      "recorded_totals": {
+        "total_moves": 0,
+        "board_posts": 0,
+        "tokens_input": 0,
+        "tokens_output": 0,
+        "tokens_cacheRead": 0
+      },
+      "runs_with_recorded_metric": {
+        "total_moves": 0,
+        "board_posts": 0,
+        "tokens_input": 0,
+        "tokens_output": 0,
+        "tokens_cacheRead": 0
+      }
+    }
+  ],
+  "execution_reliability": {
+    "no_errors_observed": 30
+  },
+  "infrastructure_failure_attempts": 1,
+  "interrupted_attempts": 0,
+  "running_attempts": 0,
+  "interpretation": "INCOMPLETE primary matrix: no confirmatory primary claim. Other comparisons are descriptive. Missing runs are not losses. Extension curves use only matched extension tasks at every size. More agents receive more moves and inference; server queuing is included. Flat or negative scaling is a valid outcome; historical pilot excluded."
+}
