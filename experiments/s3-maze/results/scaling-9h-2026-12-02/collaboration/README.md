@@ -58,22 +58,69 @@ proxies, not precise cognition times; assistant message timestamps mark creation
 rather than completion of generation. There were no negative post-to-observed-
 exposure delays in the recovered data.
 
-| Maze | Agents | Outcome | In-window posts | Posts with observed peer reader | Distinct post/peer deliveries | Largest author's post share | Normalized posting HHI |
-|---|---:|---|---:|---:|---:|---:|---:|
-| maze-t03 | 2 | loss | 5 | 3 | 3 | 60.0% | 0.040 |
-| maze-t03 | 4 | loss | 11 | 9 | 20 | 27.3% | 0.008 |
-| maze-t04 | 2 | win | 3 | 0 | 0 | 66.7% | 0.111 |
-| maze-t04 | 4 | loss | 9 | 7 | 17 | 33.3% | 0.012 |
-| maze-t05 | 2 | deadline_loss | 36 | 27 | 27 | 72.2% | 0.198 |
-| maze-t05 | 4 | win | 4 | 4 | 5 | 25.0% | 0.000 |
-| maze-t06 | 2 | win | 1 | 0 | 0 | 100.0% | 1.000 |
-| maze-t06 | 4 | win | 10 | 8 | 8 | 70.0% | 0.360 |
-| maze-t21 | 2 | win | 1 | 1 | 1 | 100.0% | 1.000 |
-| maze-t21 | 4 | win | 11 | 0 | 0 | 54.5% | 0.251 |
-| maze-t31 | 2 | loss | 36 | 15 | 15 | 91.7% | 0.694 |
-| maze-t31 | 4 | win | 5 | 1 | 1 | 60.0% | 0.253 |
+### How to read the run table
 
-Normalized HHI is `(sum(author_share²) − 1/N) / (1 − 1/N)`, with all N team slots
+**Every row below is cooperative mode.** Independent agents have no message board
+and are included only in the later exploration-overlap comparison.
+
+- **Posts sent:** distinct messages posted before the search cutoff.
+- **Posts returned to a teammate:** how many of those messages appeared in at
+  least one captured board response to someone other than the author. Each post
+  counts once, even if several teammates received it.
+- **Unique post–teammate pairs:** count each distinct recipient of each post.
+  If one post reaches three teammates, it contributes one to the preceding
+  column and three here. Repeated returns of the same post to the same teammate
+  do not increase either count. This is not a count of read-tool calls.
+
+**First-row example — `maze-t03`, cooperative two-agent team:** the agents sent
+five posts. Three of those posts appeared in a board response returned to the
+other agent. With only one possible teammate per author, that also gives three
+unique post–teammate pairs. The other two posts have no captured teammate delivery;
+they are not proven unread. The team did not find the exit. Delivery alone does
+not tell us whether the recipient understood or used a post.
+
+| Maze | Team | Outcome | Posts sent | Posts returned to a teammate | Unique post–teammate pairs |
+|---|---|---|---:|---:|---:|
+| maze-t03 | Cooperative 2 | No exit found | 5 | 3 | 3 |
+| maze-t03 | Cooperative 4 | No exit found | 11 | 9 | 20 |
+| maze-t04 | Cooperative 2 | Exit found | 3 | 0 | 0 |
+| maze-t04 | Cooperative 4 | No exit found | 9 | 7 | 17 |
+| maze-t05 | Cooperative 2 | Search deadline reached | 36 | 27 | 27 |
+| maze-t05 | Cooperative 4 | Exit found | 4 | 4 | 5 |
+| maze-t06 | Cooperative 2 | Exit found | 1 | 0 | 0 |
+| maze-t06 | Cooperative 4 | Exit found | 10 | 8 | 8 |
+| maze-t21 | Cooperative 2 | Exit found | 1 | 1 | 1 |
+| maze-t21 | Cooperative 4 | Exit found | 11 | 0 | 0 |
+| maze-t31 | Cooperative 2 | No exit found | 36 | 15 | 15 |
+| maze-t31 | Cooperative 4 | Exit found | 5 | 1 | 1 |
+
+### Who wrote the posts?
+
+These measures describe posting volume. They do not establish whose ideas were
+most useful or who led the team.
+
+**First-row example:** one agent wrote three of the five posts (60%); the other
+wrote two (40%). That is close to an even split, giving a concentration of 0.040.
+Concentration ranges from **0 = equal posting shares** to **1 = one agent wrote
+all posts**. It is a different measure from how many posts reached a teammate.
+
+| Maze | Team | Busiest author's share of posts | Posting concentration (0–1) |
+|---|---|---:|---:|
+| maze-t03 | Cooperative 2 | 60.0% | 0.040 |
+| maze-t03 | Cooperative 4 | 27.3% | 0.008 |
+| maze-t04 | Cooperative 2 | 66.7% | 0.111 |
+| maze-t04 | Cooperative 4 | 33.3% | 0.012 |
+| maze-t05 | Cooperative 2 | 72.2% | 0.198 |
+| maze-t05 | Cooperative 4 | 25.0% | 0.000 |
+| maze-t06 | Cooperative 2 | 100.0% | 1.000 |
+| maze-t06 | Cooperative 4 | 70.0% | 0.360 |
+| maze-t21 | Cooperative 2 | 100.0% | 1.000 |
+| maze-t21 | Cooperative 4 | 54.5% | 0.251 |
+| maze-t31 | Cooperative 2 | 91.7% | 0.694 |
+| maze-t31 | Cooperative 4 | 60.0% | 0.253 |
+
+The posting concentration above is normalized HHI:
+`(sum(author_share²) − 1/N) / (1 − 1/N)`, with all N team slots
 in the denominator, including non-posters: zero indicates equal posting shares;
 one indicates a single author. Recipient delivery credit is also stored per
 source author in the JSON. It measures observed distribution, not adoption.
